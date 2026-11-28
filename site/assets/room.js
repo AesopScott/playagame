@@ -7,7 +7,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   const query = new URLSearchParams(location.search);
   const definitions = {
     plot: ['Lost the Plot', 'Change three words, read the responses aloud, then vote for the funniest and guess who wrote it.'],
-    admit: ['Admit It', 'A bizarre crime and a room full of suspects. Accuse a friend or confess, then vote for the funniest explanation and reveal the culprit.'],
+    admit: ['Admit It', 'Match three strange clues to people in the room, then predict who’ll get the most accusations.'],
     press: ['Not My President', 'A fictional crisis. Pick one of four presidential reactions, change one word, and vote for the funniest statement.']
   };
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -28,6 +28,9 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   let polling = false;
   let version = 0;
   let draft;
+  let admitAccusationOpen = false;
+  let admitAudio;
+  let lastAdmitCue;
   let plotProgress;
 
   const actionButton = (label, action, extra = '') => `<button class="button" type="button" data-control="${action}" ${extra}>${label}</button>`;
@@ -37,9 +40,11 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
 
   function startPage() {
     const [title, description] = definitions[dataGame];
-    const rounds = dataGame === 'plot'
-      ? '<p class="helper">5 rounds per plot</p><input type="hidden" name="rounds" value="5">'
-      : '<label class="field">Rounds<select name="rounds"><option>1</option><option>3</option><option selected>6</option></select></label>';
+    const fixedRounds = {
+      plot: '<p class="helper">5 rounds per plot</p><input type="hidden" name="rounds" value="5">',
+      admit: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
+    };
+    const rounds = fixedRounds[dataGame] ?? '<label class="field">Rounds<select name="rounds"><option>1</option><option>3</option><option selected>6</option></select></label>';
     return `<div class="setup-grid">
       <section class="setup-hero">
         <div class="setup-art art-${dataGame}"></div>
@@ -86,7 +91,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     let extras;
     if (s.game === 'press') {
       extras = `<p class="president"><strong>${safe(scene.president)}</strong><span>${safe(scene.country)}</span></p>`;
-    } else {
+    } else if (!s.admitGroupVote) {
       extras = `<section class="evidence"><details>
         <summary>Read the clues</summary>
         ${scene.clues.map(([label, clue]) => `<p><strong>${safe(label)}.</strong> ${safe(clue)}</p>`).join('')}
@@ -96,7 +101,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       </details></section>`;
     }
     return `<aside class="brief"><p class="eyebrow">${safe(scene.place)}</p><h2>${safe(scene.title)}</h2>
-      <p class="report">${safe(scene.report)}</p>${extras}</aside>`;
+      <p class="report">${safe(scene.report)}</p>${extras ?? ''}</aside>`;
   }
 
   function roster(s) {
@@ -114,6 +119,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
 
   function management(s) {
     if (s.phase === 'final' || (s.phase === 'read' && !s.reading.active)) return '';
+    if (s.admitGroupVote && !['lobby','result'].includes(s.phase)) return '';
     if (!s.canManage) {
       const master = s.players.find(player => player.id === s.masterId);
       return `<p class="helper">Game master · <strong>${safe(master.name)}</strong></p>`;
@@ -128,7 +134,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       lobby: actionButton('Start game →','advance',s.players.length < 3 ? 'disabled' : ''),
       write: s.plotReadAloud ? '' : actionButton('Open voting early','advance','data-min-ready'),
       vote: s.game === 'plot' ? '' : actionButton('Reveal votes early','advance'),
-      result: s.plotReadAloud ? '' : actionButton(nextLabel,'advance')
+      result: s.plotReadAloud || s.admitGroupVote ? '' : actionButton(nextLabel,'advance')
     };
     const targets = s.players.filter(player => player.id !== s.me.id);
     const transfer = targets.length ? `<details class="master-transfer">
@@ -367,6 +373,96 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     return box(title, standings + earned + ready + clue + entries + score + save + again);
   }
 
+  function admitPlayers(s, action) {
+    return `<div class="choice-list">${s.players.map(player => `<button class="button secondary admit-pick"
+      type="button" data-control="${action}" data-player="${safe(player.id)}">
+      ${safe(player.name)}${player.id === s.me.id ? ' (you)' : ''}
+    </button>`).join('')}</div>`;
+  }
+
+  const admitCount = label => `<p class="helper" data-admit-count="${label}"></p>`;
+  const admitContinue = (s,label) => s.admit.ready
+    ? '<p>Waiting for the other players…</p>' + admitCount('ready')
+    : actionButton(label,'admit-ready') + admitCount('ready');
+
+  function admitScreen(s) {
+    const {clue,canRead,story,question,choice,prompt,prediction} = s.admit;
+    switch (s.phase) {
+      case 'admit-story':
+        if (canRead) return box(safe(story.title), `<p class="eyebrow">${safe(story.place)} · Read aloud</p>
+          <div class="stack">${story.report.split('\n\n').map(paragraph => `<p class="story-line">${safe(paragraph)}</p>`).join('')}</div>
+          ${actionButton('CLUES','admit-open')}`);
+        return box('Listen to the clues',`<p>${safe(s.admit.reader)} is reading the case aloud.</p>`);
+      case 'admit-clue-ready':
+        if (canRead) return box('Everyone has voted',actionButton('CLUE #' + (clue + 2),'admit-open'));
+        return box('Listen to the clues',`<p>${safe(s.admit.reader)} will open the next clue.</p>`);
+      case 'admit-vote':
+        return box('Question #' + (clue + 1), `<p class="role-note">${safe(question[1])}</p><h3>${safe(question[2])}</h3>
+          ${choice ? '<p>Vote locked.</p>' : admitPlayers(s,'admit-pick')}${admitCount('voted')}`);
+      case 'admit-accusation':
+        if (prediction) {
+          const player = s.players.find(({id}) => id === prediction);
+          return box('Accusation submitted', `<p>You picked <strong>${safe(player.name)}</strong>.</p>
+            ${actionButton('UNDO','admit-undo','aria-label="Undo your accusation"')}${admitCount('accused')}`);
+        }
+        return box('Solve the Crime', `<p>${safe(prompt)}</p>${admitAccusationOpen
+          ? admitPlayers(s,'admit-accuse') : actionButton('ACCUSATION','admit-show-accusation')}${admitCount('accused')}`);
+      case 'admit-reveal': {
+        const players = [...s.players].sort((a,b) => s.admit.tallies[b.id] - s.admit.tallies[a.id]);
+        const label = clue === 2 ? 'SHOW THE CULPRIT!' : 'Next result';
+        return box('Clue #' + (clue + 1) + ' results', `<h3>${safe(question[0])}</h3>
+          <p>${safe(question[2])}</p>
+          <ol class="room-entries">${players.map(({id,name}) => {
+            const votes = s.admit.tallies[id];
+            return `<li class="room-result entry-meta"><strong>${safe(name)}</strong>
+              <span>${votes} ${votes === 1 ? 'vote' : 'votes'}${s.admit.leaders.includes(id) ? ' · Most votes' : ''}</span></li>`;
+          }).join('')}</ol>
+          ${admitContinue(s,label)}
+          ${clue === 0 && admitAudio?.state !== 'running' ? '<button class="button secondary" type="button" data-control="admit-sound">Play reveal sound</button>' : ''}`);
+      }
+      case 'result': return admitResults(s);
+      case 'final': return admitFinal(s);
+    }
+  }
+
+  function admitResults(s) {
+    const {culpritId,tallies,correct,scores,tied} = s.result;
+    const culprit = s.players.find(player => player.id === culpritId);
+    const prediction = s.players.find(player => player.id === s.admit.prediction);
+    const {questionPoints,culpritPoints} = scores[s.me.id];
+    const correctNames = s.players.filter(player => correct.includes(player.id)).map(player => player.name);
+    const players = s.players.map(player => ({
+      ...player,
+      score: scores[player.id].questionPoints + scores[player.id].culpritPoints,
+      total: tallies[player.id].reduce((sum,count) => sum + count,0)
+    })).sort((a,b) => b.score - a.score);
+    const culpritTotal = tallies[culpritId].reduce((sum,count) => sum + count,0);
+    return box(safe(culprit.name) + ' is the culprit', `<div class="role-note stack">
+      <p>${culpritTotal} accusations across all three clues.</p>
+      ${tied ? '<p>A draw among the tied players decided the culprit.</p>' : ''}
+      <p><strong>Your score · ${questionPoints + culpritPoints} of 6 points</strong><br>
+        ${questionPoints} of 3 for the questions · ${culpritPoints} of 3 for the culprit</p>
+      ${prediction ? `<p>You picked <strong>${safe(prediction.name)}</strong>.${culpritPoints ? ' +3 points' : ''}</p>` : ''}
+      <p><strong>Correct predictions</strong><br>${correctNames.length ? safe(correctNames.join(', ')) : 'Nobody guessed correctly.'}</p>
+    </div>
+    <h3>Points this round</h3>
+    <ol class="room-entries">${players.map(player => `<li class="room-result">
+      <div class="entry-meta"><strong>${safe(player.name)}</strong>
+        <span>${player.score} ${player.score === 1 ? 'point' : 'points'}</span></div>
+      <p class="helper">${player.total} ${player.total === 1 ? 'accusation' : 'accusations'}</p>
+    </li>`).join('')}</ol>${admitContinue(s,s.round < s.rounds ? 'NEXT PLOT' : 'MASTER THIEF')}`);
+  }
+
+  function admitFinal(s) {
+    const champion = s.players.find(({id}) => id === s.admit.champion);
+    const players = [...s.players].sort((a,b) => b.points-a.points || Number(b.id===champion.id)-Number(a.id===champion.id));
+    const again = dataGame in definitions ? actionButton('Create a new room','new-room') : '';
+    return box(safe(champion.name) + ' is the Master Thief', `<p>${champion.points} points across ${s.rounds} rounds.</p>
+      ${s.admit.finalTie ? '<p>A draw settled the tie for first place.</p>' : ''}
+      <ol class="room-entries">${players.map(({name,points}) => `<li class="room-result entry-meta">
+        <strong>${safe(name)}</strong><span>${points} ${points === 1 ? 'point' : 'points'}</span></li>`).join('')}</ol>${again}`);
+  }
+
   function updateProgress(s) {
     const clock = root.querySelector('[data-clock]');
     if (clock && s.timeLeft !== null) clock.textContent = Math.floor(s.timeLeft/60) + ':' + String(s.timeLeft%60).padStart(2,'0');
@@ -377,15 +473,46 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     }
     const ready = root.querySelector('[data-round-ready]');
     if (ready) ready.textContent = s.readyForRound + ' of ' + s.players.length + ' ready';
+    const admitProgress = root.querySelector('[data-admit-count]');
+    if (admitProgress) admitProgress.textContent = s.admit.count + ' of ' + s.players.length + ' ' + admitProgress.dataset.admitCount;
     const advance = root.querySelector('[data-min-ready]');
     if (advance) advance.disabled = s.ready < 2 || pending;
   }
 
+  async function enableAdmitSound() {
+    const Audio = window.AudioContext ?? window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      admitAudio ??= new Audio();
+      if (admitAudio.state !== 'running') await admitAudio.resume();
+    } catch { /* The visual reveal remains available. */ }
+  }
+
+  function playAdmitCue() {
+    if (admitAudio?.state !== 'running') return;
+    [147,185,165,131,196,208].forEach((frequency,index) => {
+      const start = admitAudio.currentTime + index * .145;
+      const note = admitAudio.createOscillator();
+      const volume = admitAudio.createGain();
+      note.type = 'triangle';
+      note.frequency.value = frequency;
+      volume.gain.setValueAtTime(.001,start);
+      volume.gain.exponentialRampToValueAtTime(.20,start + .02);
+      volume.gain.exponentialRampToValueAtTime(.001,start + .17);
+      note.connect(volume).connect(admitAudio.destination);
+      note.start(start);
+      note.stop(start + .18);
+    });
+  }
+
   function render(next) {
     clearTimeout(setupTimer);
+    if (state?.code !== next.code || state?.phase !== next.phase || state?.round !== next.round) admitAccusationOpen = false;
     state = next;
     document.body.dataset.game = next.game;
-    const key = JSON.stringify([next.code,next.phase,next.round,next.me?.submitted,next.me?.voted,next.me?.roundReady,next.reading?.index,next.phase === 'lobby' && next.players]);
+    const key = JSON.stringify([next.code,next.phase,next.round,next.me?.submitted,next.me?.voted,next.me?.roundReady,
+      next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,
+      next.phase === 'lobby' && next.players]);
     if (displayed !== key) {
       displayed = key;
       draft = {reaction: null, word: null};
@@ -393,6 +520,10 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       if (next.phase === 'lobby') {
         root.innerHTML = lobby(next);
         showInvite(root.querySelector('[data-live-invite]'),next.joinUrl,next.title + ' room');
+      }
+      else if (next.admitGroupVote) {
+        const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
+        root.innerHTML = `${heading(label,next.title)}<div class="room-stage">${admitScreen(next)}</div>`;
       }
       else if (next.phase === 'read' && !next.reading.active) {
         root.innerHTML = '<header class="round-top plot-wait"><h1>LOST THE PLOT</h1></header>';
@@ -407,14 +538,21 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         const roundLabel = next.suddenDeath ? 'Sudden death' : 'Round ' + next.round + ' of ' + next.rounds;
         const plotTitle = next.plotReadAloud && next.phase !== 'final' ? (next.suddenDeath ? 'Sudden death' : 'Plot #' + next.round) : null;
         root.innerHTML = `${heading(label,plotTitle ?? next.title,plotTitle ? '' : `<p>${roundLabel} ${countdown}</p>`)}
-          <div class="${plotBallotPhase ? 'plot-stage' : 'round-grid'}">${left}${right}</div>`;
+          <div class="${plotBallotPhase ? 'room-stage' : 'round-grid'}">${left}${right}</div>`;
       }
       const controls = '<div class="room-management" id="room-management"></div>';
-      if (next.plotReadAloud) root.insertAdjacentHTML('beforeend',controls);
+      if (next.plotReadAloud || (next.admitGroupVote && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
       else root.querySelector('.round-top').insertAdjacentHTML('afterend',controls);
       root.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
       displayedManagement = null;
       window.scrollTo(0,0);
+    }
+    if (next.phase === 'admit-reveal' && next.admit.clue === 0) {
+      const cue = next.code + ':' + next.round;
+      if (lastAdmitCue !== cue) {
+        lastAdmitCue = cue;
+        playAdmitCue();
+      }
     }
     const managementKey = JSON.stringify([next.masterId,next.phase,next.players.length]);
     if (managementKey !== displayedManagement) {
@@ -577,6 +715,26 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         break;
       case 'plot-guess':
         act('action',actionData('vote',{choice:button.dataset.choice,guess:button.dataset.player}),button);
+        break;
+      case 'admit-show-accusation':
+        enableAdmitSound();
+        admitAccusationOpen = true;
+        render(state);
+        root.querySelector('[data-control="admit-accuse"]')?.focus();
+        break;
+      case 'admit-sound':
+        await enableAdmitSound();
+        playAdmitCue();
+        break;
+      case 'admit-undo':
+        admitAccusationOpen = true;
+        // Fall through to submit the undo to the room.
+      case 'admit-open':
+      case 'admit-pick':
+      case 'admit-accuse':
+      case 'admit-ready':
+        enableAdmitSound();
+        act('action',actionData(button.dataset.control,{clue:state.admit.clue,choice:button.dataset.player}),button);
         break;
       case 'advance':
         act('action', actionData('advance'), button);

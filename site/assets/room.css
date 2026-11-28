@@ -18,9 +18,11 @@
 .plot-choice { min-height:52px; font-size:1.1rem; cursor:pointer; }
 .plot-history { margin-top:12px; }
 .plot-history summary { cursor:pointer; min-height:44px; display:list-item; padding-block:10px; }
-.plot-stage { width:min(100%, 680px); margin-inline:auto; }
+.room-stage { width:min(100%, 680px); margin-inline:auto; }
 .plot-wait { min-height:60vh; display:grid; place-content:center; text-align:center; }
 [data-plot-panel] h2 small { font-size:.68em; }
 [data-plot-ballot] .button, [data-reader] .button { min-height:52px; }
 [data-game="plot"] .room-management { margin-block-start:18px; }
 [data-game="plot"] [name="text"] { min-height: 230px; }
+.admit-pick { min-height:52px; }
+.room-result.entry-meta { display:flex; }

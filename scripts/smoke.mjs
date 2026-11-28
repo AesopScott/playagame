@@ -36,6 +36,7 @@ async function api(path,data,token,status=200) {
 
 await ready();
 const homepage = await (await request('/')).text();
+assert.ok(homepage.includes('Four mobile games'));
 for (const title of ['Lost the Plot','Admit It','Not My President','Game of Gnomes']) {
   assert.ok(homepage.includes(title),title+' is missing from Game Night');
 }
@@ -88,8 +89,9 @@ for (const game of ['plot','admit','press']) {
   const action=(token,action,phase,round,data={},status)=>api('action',{room,action,phase,round,...data},token,status);
   await api('state?room='+room,undefined,undefined,401);
   await action(first,'advance','lobby',0);
-  await action(first,'transfer','write',1,{player:other.me.id});
-  await action(first,'advance','write',1,{},403);
+  const opening = game==='admit' ? 'admit-story' : 'write';
+  await action(first,'transfer',opening,1,{player:other.me.id});
+  await action(first,'advance',opening,1,{},403);
   assert.equal((await state(second)).canManage,true);
   const tokens=[first,second,third];
   const drafts=await Promise.all(tokens.map(state));
@@ -98,15 +100,64 @@ for (const game of ['plot','admit','press']) {
     assert.ok(drafts.every(item=>item.me.plotDraft.edits.length===3 &&
       item.me.plotDraft.edits.every(edit=>edit.options.length===4)));
   }
-  if (game==='admit') assert.equal(drafts.filter(item=>item.me.task.startsWith('You did it.')).length,1);
+  if (game==='admit') {
+    const [scott,kevin,deb] = drafts.map(item=>item.me.id);
+    const votes = [[scott,kevin,deb],[kevin,kevin,kevin],[deb,scott,kevin]];
+    const titles = ['The Mayor’s Prize Pig','The Great Bingo Ball Robbery','The Dinosaur Who Never Called Home'];
+    await action(second,'advance','admit-story',1,{},409);
+    for (const [index,reader] of tokens.entries()) {
+      const round = index + 1;
+      const waiting = tokens[(index+1)%tokens.length];
+      const story = await state(reader);
+      assert.equal(story.rounds,tokens.length);
+      assert.equal(story.admit.story.title,titles[index]);
+      assert.equal((await state(waiting)).admit.story,undefined);
+      await action(waiting,'admit-open','admit-story',round,{clue:0},403);
+      for (let clue=0; clue<votes.length; clue++) {
+        const phase = clue === 0 ? 'admit-story' : 'admit-clue-ready';
+        await action(reader,'admit-open',phase,round,{clue:Math.max(0,clue-1)});
+        assert.equal((await state(waiting)).admit.question.length,3);
+        await Promise.all(tokens.map((token,i)=>action(token,'admit-pick','admit-vote',round,{clue,choice:votes[clue][i]})));
+      }
+      await action(first,'admit-accuse','admit-accusation',round,{clue:2,choice:scott});
+      await action(first,'admit-undo','admit-accusation',round,{clue:2});
+      await action(first,'admit-accuse','admit-accusation',round,{clue:2,choice:kevin});
+      await action(second,'admit-accuse','admit-accusation',round,{clue:2,choice:kevin});
+      assert.equal((await state(third)).result,null);
+      await action(third,'admit-accuse','admit-accusation',round,{clue:2,choice:scott});
+      for (let clue=0; clue<votes.length; clue++) {
+        const reveal = await state(reader);
+        assert.equal(reveal.phase,'admit-reveal');
+        assert.equal(reveal.admit.clue,clue);
+        assert.equal(reveal.result,null);
+        await Promise.all(tokens.map(token=>action(token,'admit-ready','admit-reveal',round,{clue})));
+      }
+      const result = await state(second);
+      assert.equal(result.phase,'result');
+      assert.equal(result.result.culpritId,kevin);
+      assert.deepEqual(result.result.tallies,{[scott]:[1,0,1],[kevin]:[1,3,1],[deb]:[1,0,1]});
+      assert.deepEqual(result.result.correct,[scott,kevin]);
+      assert.deepEqual(result.result.scores,{
+        [scott]:{questionPoints:3,culpritPoints:3},
+        [kevin]:{questionPoints:3,culpritPoints:3},
+        [deb]:{questionPoints:3,culpritPoints:0}
+      });
+      await Promise.all(tokens.map(token=>action(token,'admit-ready','result',round,{clue:2})));
+    }
+    const final = await state(third);
+    assert.equal(final.phase,'final');
+    assert.ok([scott,kevin].includes(final.admit.champion));
+    assert.deepEqual(final.players.map(player=>player.points),[18,18,9]);
+    console.log('Verified Admit It reader rotation, synchronized reveals, and Master Thief standings.');
+    continue;
+  }
   if (game==='press') await action(first,'submit','write',1,{reaction:0,word:1,replacement:'two words'},400);
   const submissions = {
     plot: index => ({replacements:[
       index === 0 ? {choice:'custom',customWord:'flamingo'} : {choice:String(index)},
       {choice:'0'},{choice:'1'}
     ]}),
-    press: index => ({reaction:index,word:1,replacement:'turnip'}),
-    admit: index => ({text:'Release check entry ' + index,suspect:initial.me.id})
+    press: index => ({reaction:index,word:1,replacement:'turnip'})
   };
   let story = drafts[0].story;
   for (let round=1; round<=rounds; round++) {
@@ -146,7 +197,6 @@ for (const game of ['plot','admit','press']) {
       assert.ok(result.entries.every(entry=>entry.changes.length===3));
       story = result.story;
     }
-    if (game==='admit') assert.ok(result.result.culprit);
     if (game==='press') assert.ok(result.entries.every(entry=>entry.text.includes('turnip')));
     if (game !== 'plot') await action(second,'advance','result',round);
     if (round < rounds) {
