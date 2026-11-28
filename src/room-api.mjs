@@ -44,7 +44,7 @@ function makeCode() {
 export async function routeRooms(request, env) {
   const url = new URL(request.url);
   const operation = url.pathname.split('/').at(-1);
-  if (!['invite','create','join','action','state'].includes(operation) || url.pathname !== '/api/' + operation) {
+  if (!['invite','create','join','action','state','close'].includes(operation) || url.pathname !== '/api/' + operation) {
     return json({error:'Unknown game endpoint.'},404);
   }
   if (request.method !== (operation === 'state' ? 'GET' : 'POST')) {
@@ -70,7 +70,8 @@ export async function routeRooms(request, env) {
         operation, code:invite.room, origin:url.origin,
         data:{game:data.game,name:data.name,rounds:data.rounds,remote:data.remote,invite:{short:invite.short,owner}}
       });
-      if (result.status === 200) await directory.activate(invite.room,owner,result.inviteExpiry);
+      if (result.closedInviteOwner) await directory.release(invite.room,result.closedInviteOwner);
+      else if (result.status === 200) await directory.activate(invite.room,owner,result.inviteExpiry);
       return json(result.payload,result.status);
     }
     if (operation === 'create') {
@@ -93,6 +94,7 @@ export async function routeRooms(request, env) {
     const token = request.headers.get('authorization')?.match(/^Bearer ([\da-f-]{72})$/i)?.[1] ?? '';
     if (operation !== 'join' && !token) throw new GameError('Join this room to see its game.',401);
     const result = await env.ROOMS.getByName(code).run({operation,code,data,token,origin:url.origin});
+    if (operation === 'close' && result.closedInviteOwner) await invites(env).release(code,result.closedInviteOwner);
     return json(result.payload,result.status);
   } catch (error) {
     if (error instanceof GameError) return json({error:error.message},error.status);

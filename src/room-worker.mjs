@@ -13,6 +13,7 @@ export class PartyRoom extends DurableObject {
     const now = Date.now();
     let expireAt;
     let inviteExpiry;
+    let closedInviteOwner;
     try {
       const payload = this.ctx.storage.transactionSync(() => {
         // Unknown room lookups don't create a table or write to storage.
@@ -22,6 +23,10 @@ export class PartyRoom extends DurableObject {
         if (room?.expiresAt <= now) room = null;
         if (operation === 'create') {
           if (room) {
+            if (room.phase === 'closed') {
+              if (data.invite?.owner === room.invite?.owner) closedInviteOwner = room.invite?.owner;
+              throw new GameError('That room has ended. Get a new invite.',409);
+            }
             if (data.invite && room.invite?.owner === data.invite.owner) {
               inviteExpiry = room.expiresAt;
               token = room.invite.creator;
@@ -38,6 +43,17 @@ export class PartyRoom extends DurableObject {
           expireAt = room.expiresAt;
         } else {
           if (!room) throw new GameError('Room not found. Check the room code.',404);
+          if (operation === 'close') {
+            if (!Object.hasOwn(room.players,token)) throw new GameError('Join this room to see its game.',401);
+            if (token !== room.master) throw new GameError('Only the game master can end this room.',403);
+            if (room.phase !== 'closed') {
+              room.phase = 'closed';
+              this.#save(room);
+            }
+            closedInviteOwner = room.invite?.owner;
+            return {closed:true};
+          }
+          if (room.phase === 'closed') throw new GameError('The game master ended this room.',404);
           if (operation === 'join') {
             token = joinRoom(room,data.name);
           } else {
@@ -58,9 +74,9 @@ export class PartyRoom extends DurableObject {
         return operation === 'action' ? {state} : {token,state};
       });
       if (expireAt) await this.ctx.storage.setAlarm(expireAt);
-      return {status:200,payload,inviteExpiry};
+      return {status:200,payload,inviteExpiry,closedInviteOwner};
     } catch (error) {
-      if (error instanceof GameError) return {status:error.status,payload:{error:error.message}};
+      if (error instanceof GameError) return {status:error.status,payload:{error:error.message},closedInviteOwner};
       throw error;
     }
   }

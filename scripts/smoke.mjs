@@ -37,6 +37,8 @@ async function api(path,data,token,status=200) {
 await ready();
 const homepage = await (await request('/')).text();
 assert.ok(homepage.includes('Four mobile games'));
+assert.ok(homepage.includes('End all my games'));
+assert.ok(homepage.includes(`assets/browser-session.mjs?v=${encodeURIComponent(version)}"`));
 assert.match(homepage, /class="night-card gnomes"[^>]*>[\s\S]*?class="night-play">Play Solo /);
 for (const title of ['Lost the Plot','Admit It','Not My President','Game of Gnomes']) {
   assert.ok(homepage.includes(title),title+' is missing from Game Night');
@@ -44,7 +46,13 @@ for (const title of ['Lost the Plot','Admit It','Not My President','Game of Gnom
 for (const [slug,title] of [['lost-the-plot','Lost the Plot'],['admit-it','Admit It'],['not-my-president','Not My President'],['game-of-gnomes','Game of Gnomes'],['room','Join a room']]) {
   const response=await request(slug==='room'?'/room/':'/games/'+slug+'/');
   assert.equal(response.status,200,slug);
-  assert.ok((await response.text()).includes(title),slug);
+  const html = await response.text();
+  assert.ok(html.includes(title),slug);
+  if (slug !== 'game-of-gnomes') {
+    for (const asset of ['room.js','room.css']) {
+      assert.ok(html.includes(`assets/${asset}?v=${encodeURIComponent(version)}"`),slug + ' should load ' + asset + ' for the release');
+    }
+  }
 }
 const legacy = await request('/assemble-your-team.html');
 assert.equal(legacy.status,200,'Legacy game link resolves');
@@ -81,9 +89,20 @@ await api('action',removal,shortJoin.token,403);
 const updated = await api('action',removal,shortRoom.token);
 assert.deepEqual(updated.state.players.map(player=>player.name),['Short-link host']);
 assert.match((await api('state?room='+privateRoom,undefined,shortJoin.token,401)).error,/removed you/);
-assert.equal((await api('join',{room:short,name:'Replacement player'})).state.players.length,2);
+const replacement = await api('join',{room:short,name:'Replacement player'});
+assert.equal(replacement.state.players.length,2);
+const closeRoom = {room:privateRoom};
+await api('close',closeRoom,undefined,401);
+await api('close',closeRoom,replacement.token,403);
+assert.deepEqual(await api('close',closeRoom,shortRoom.token),{closed:true});
+assert.deepEqual(await api('close',closeRoom,shortRoom.token),{closed:true});
+assert.match((await api('state?room='+privateRoom,undefined,replacement.token,404)).error,/ended this room/);
+await api('join',{room:short,name:'Late player'},undefined,404);
+await api('join',{room:privateRoom,name:'Late player'},undefined,404);
+assert.notEqual((await api('invite',{game:'plot',session:browserSession})).room,privateRoom);
 assert.equal(new URL((await request('/'+invites[3].short)).url).pathname,'/games/game-of-gnomes/');
 console.log('Verified unique three-digit invites, repeat visits, delayed joining, and the Game of Gnomes launch link.');
+console.log('Verified game-master-only room closure, disabled invites, and retrying closure.');
 
 for (const game of ['plot','admit','press']) {
   const rounds = game === 'plot' ? 5 : 1;
