@@ -68,7 +68,7 @@ export async function routeRooms(request, env) {
       }
       const result = await env.ROOMS.getByName(invite.room).run({
         operation, code:invite.room, origin:url.origin,
-        data:{game:data.game,name:data.name,rounds:data.rounds,invite:{short:invite.short,owner}}
+        data:{game:data.game,name:data.name,rounds:data.rounds,remote:data.remote,invite:{short:invite.short,owner}}
       });
       if (result.status === 200) await directory.activate(invite.room,owner,result.inviteExpiry);
       return json(result.payload,result.status);

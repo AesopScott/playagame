@@ -24,6 +24,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   let state;
   let displayed;
   let displayedManagement;
+  let displayedMode;
   let pending = false;
   let polling = false;
   let version = 0;
@@ -63,6 +64,10 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         <p class="helper">You’ll join as the first player and become the game master. Share the room link to invite friends.</p>
         <form class="setup-form" data-room-form="create">
           <label class="field">Your name<input name="name" maxlength="24" required autocomplete="nickname" placeholder="Nickname"></label>
+          <label class="field">Play mode<select name="mode" aria-describedby="play-mode-help">
+            <option value="in-person">In person</option><option value="remote">Remote</option>
+          </select></label>
+          <p class="helper" id="play-mode-help">Remote shows the stories and responses on everyone’s screen.</p>
           ${rounds}
           <button class="button" type="submit" disabled>Create room →</button>
         </form>
@@ -157,6 +162,16 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       <summary>Game-master controls</summary>
       <div class="stack">${progress}${controls[s.phase] ?? ''}${transfer}</div>
     </details>`;
+  }
+
+  function playMode(s) {
+    if (!s.canManage || s.phase === 'final') return '';
+    return `<div class="room-mode">
+      <p class="helper">Play mode · <strong>${s.remote ? 'Remote' : 'In person'}</strong></p>
+      <button class="button secondary" type="button" data-control="set-mode">
+        ${s.remote ? 'Switch to in-person play' : 'Switch to remote play'}
+      </button>
+    </div>`;
   }
 
   function writing(s) {
@@ -312,15 +327,18 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   }
 
   function reading(s) {
-    const {index,count,text} = s.reading;
+    const {index,count,text,active} = s.reading;
+    const instructions = s.remote
+      ? active ? 'Give everyone time to read before moving on.' : 'The round leader will move on when everyone has had time to read.'
+      : 'Read this response out loud.';
     return `<section class="panel stack" data-reader>
       <h2 tabindex="-1">Response ${index + 1} of ${count}</h2>
-      <p class="helper">Read this response out loud.</p>
+      <p class="helper">${instructions}</p>
       <p class="story-line plot-draft">${safe(text)}</p>
-      <div class="row">
+      ${active ? `<div class="row">
         ${index ? '<button class="button secondary" type="button" data-control="read-back">BACK</button>' : ''}
         ${index + 1 < count ? actionButton('NEXT','read-next') : actionButton('VOTE','open-ballot')}
-      </div>
+      </div>` : ''}
     </section>`;
   }
 
@@ -403,13 +421,13 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     const {clue,canRead,story,question,choice,prompt,prediction} = s.admit;
     switch (s.phase) {
       case 'admit-story':
-        if (canRead) return box(safe(story.title), `<p class="eyebrow">${safe(story.place)} · Read aloud</p>
+        if (canRead || s.remote) return box(safe(story.title), `<p class="eyebrow">${safe(story.place)}${s.remote ? '' : ' · Read aloud'}</p>
           <div class="stack">${story.report.split('\n\n').map(paragraph => `<p class="story-line">${safe(paragraph)}</p>`).join('')}</div>
-          ${actionButton('CLUES','admit-open')}`);
+          ${canRead ? actionButton('CLUES','admit-open') : `<p class="helper">${safe(s.admit.reader)} will open the clues.</p>`}`);
         return box('Listen to the clues',`<p>${safe(s.admit.reader)} is reading the case aloud.</p>`);
       case 'admit-clue-ready':
         if (canRead) return box('Everyone has voted',actionButton('CLUE #' + (clue + 2),'admit-open'));
-        return box('Listen to the clues',`<p>${safe(s.admit.reader)} will open the next clue.</p>`);
+        return box(s.remote ? 'Everyone has voted' : 'Listen to the clues',`<p>${safe(s.admit.reader)} will open the next clue.</p>`);
       case 'admit-vote':
         return box('Question #' + (clue + 1), `<p class="role-note">${safe(question[1])}</p><h3>${safe(question[2])}</h3>
           ${choice ? '<p>Vote locked.</p>' : admitPlayers(s,'admit-pick')}${admitCount('voted')}`);
@@ -492,21 +510,24 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     const {canRead,story,reader,reactions,ready,champion,finalTie} = s.press;
     switch (s.phase) {
       case 'press-story':
-        return canRead ? box(safe(story.title), `<p class="eyebrow">${safe(story.place)} · Read aloud</p>
+        return canRead || s.remote ? box(safe(story.title), `<p class="eyebrow">${safe(story.place)}${s.remote ? '' : ' · Read aloud'}</p>
           <p><strong>${safe(story.president)}</strong><br>${safe(story.country)}</p>
           <div class="stack">${story.report.split('\n\n').map(paragraph => `<p class="story-line">${safe(paragraph)}</p>`).join('')}</div>
-          ${actionButton('Solve This Crisis','press-open')}`)
+          ${canRead ? actionButton('Solve This Crisis','press-open') : `<p class="helper">${safe(reader)} will open the solutions.</p>`}`)
           : box('Listen to the crisis',`<p>${safe(reader)} is reading the story aloud.</p>`);
       case 'press-write':
         return s.me.submitted ? box('Mission accomplished',`<p>Waiting for the other solutions.</p>${pressCount('submitted')}`)
           : pressForm(reactions,true);
       case 'press-read':
+        if (s.remote) return box('Read the solutions',pressEntries(s,false) + (canRead
+          ? actionButton('Cabinet Input','press-cabinet') : `<p class="helper">${safe(reader)} will open the vote.</p>`));
         return canRead ? box('Read every solution aloud',pressEntries(s,false) + actionButton('Cabinet Input','press-cabinet'))
           : box('Listen to the solutions',`<p>${safe(reader)} will read everyone’s solution aloud.</p>`);
       case 'press-vote':
       case 'press-reader-vote':
         if (canRead && s.phase === 'press-vote') return box('The cabinet is voting',pressCount('voted'));
-        if (!canRead && s.phase === 'press-reader-vote') return box('The reader is voting',`<p>${safe(reader)} gets the last vote.</p>`);
+        if (!canRead && s.phase === 'press-reader-vote') return box(s.remote ? 'The round leader is voting' : 'The reader is voting',
+          `<p>${safe(reader)} gets the last vote.</p>`);
         if (s.me.voted) return box('Vote locked',pressCount('voted'));
         return box('Vote for the best solution',pressEntries(s,true));
       case 'result': {
@@ -627,9 +648,11 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     if (state?.code !== next.code || state?.phase !== next.phase || state?.round !== next.round) admitAccusationOpen = false;
     state = next;
     document.body.dataset.game = next.game;
+    // Changing modes only replaces screens whose content changes, preserving unfinished drafts.
+    const sharedReading = next.remote && ['read','admit-story','admit-clue-ready','press-story','press-read','press-reader-vote'].includes(next.phase);
     const key = JSON.stringify([next.code,next.phase,next.round,next.me?.submitted,next.me?.voted,next.me?.roundReady,
       next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,next.press?.ready,
-      next.phase === 'lobby' && next.players]);
+      sharedReading,next.phase === 'lobby' && next.players]);
     if (displayed !== key) {
       displayed = key;
       draft = {reaction: null, word: null};
@@ -646,11 +669,11 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
         root.innerHTML = `${heading(label,next.title)}<div class="room-stage">${pressScreen(next)}</div>`;
       }
-      else if (next.phase === 'read' && !next.reading.active) {
+      else if (next.phase === 'read' && !next.reading.active && !next.remote) {
         root.innerHTML = '<header class="round-top plot-wait"><h1>LOST THE PLOT</h1></header>';
       }
       else {
-        const status = {write: 'Writing', read: 'Read aloud', vote: 'Voting', result: 'Round reveal', final: 'Game over'}[next.phase];
+        const status = {write: 'Writing', read: next.remote ? 'Read along' : 'Read aloud', vote: 'Voting', result: 'Round reveal', final: 'Game over'}[next.phase];
         const countdown = next.timeLeft !== null ? '<strong class="room-clock" data-clock></strong>' : '';
         const label = safe(next.me.name) + ' · ' + status;
         const plotBallotPhase = next.plotReadAloud && (next.phase === 'read' || next.phase === 'vote');
@@ -664,8 +687,11 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       const controls = '<div class="room-management" id="room-management"></div>';
       if (next.plotReadAloud || ((next.admitGroupVote || next.pressCabinet) && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
       else root.querySelector('.round-top').insertAdjacentHTML('afterend',controls);
+      const header = root.querySelector('.round-top');
+      header.insertAdjacentHTML(header.classList.contains('plot-wait') ? 'beforebegin' : 'afterend','<div id="room-play-mode"></div>');
       root.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
       displayedManagement = null;
+      displayedMode = null;
       window.scrollTo(0,0);
     }
     if (next.phase === 'admit-reveal' && next.admit.clue === 0) {
@@ -689,6 +715,13 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       const controls = root.querySelector('#room-management');
       controls.innerHTML = management(next);
       controls.hidden = !controls.hasChildNodes();
+    }
+    const modeKey = JSON.stringify([next.canManage,next.remote,next.phase === 'final']);
+    if (modeKey !== displayedMode) {
+      displayedMode = modeKey;
+      const control = root.querySelector('#room-play-mode');
+      control.innerHTML = playMode(next);
+      control.hidden = !control.hasChildNodes();
     }
     updateProgress(next);
   }
@@ -808,7 +841,8 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     const button = form.querySelector('[type="submit"]');
     switch (form.dataset.roomForm) {
       case 'create':
-        if (setupInvite) act('create',{game:dataGame,name:values.name,rounds:Number(values.rounds),session:setupInvite.proof,short:setupInvite.short},button);
+        if (setupInvite) act('create',{game:dataGame,name:values.name,rounds:Number(values.rounds),remote:values.mode === 'remote',
+          session:setupInvite.proof,short:setupInvite.short},button);
         break;
       case 'join': act('join',values,button); break;
       case 'transfer': act('action', actionData('transfer', values), button); break;
@@ -888,6 +922,10 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         break;
       case 'advance':
         act('action', actionData('advance'), button);
+        break;
+      case 'set-mode':
+        await act('action', actionData('set-mode',{remote:!state.remote}),button);
+        if (!button.isConnected) root.querySelector('[data-control="set-mode"]')?.focus();
         break;
       case 'ready':
         act('action',actionData('ready'),button);

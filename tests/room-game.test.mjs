@@ -15,15 +15,23 @@ function markEveryoneReady(room, players, now) {
   for (const token of players) roomAction(room,token,{action:'ready',phase:'result',round},now);
 }
 
-test('room creator can play and pass control without revealing the private objective', () => {
+test('the current game master can change play mode without exposing private objectives', () => {
   const {room,token:first}=newRoom('ABCDE',{game:'plot',rounds:1,name:'Ames'},0);
   const second=joinRoom(room,'Bo');
   joinRoom(room,'Cy');
+  assert.equal(roomState(room,first,'https://playagame.ai',25).remote,false);
+  assert.throws(()=>roomAction(room,second,{action:'set-mode',remote:true},26),{status:403});
+  assert.throws(()=>roomAction(room,first,{action:'set-mode',remote:'true'},27),{status:400});
+  roomAction(room,first,{action:'set-mode',remote:true},28);
   roomAction(room,first,{action:'advance',phase:'lobby',round:0},30);
   const before=roomState(room,first,'https://playagame.ai',30);
   const secondState=roomState(room,second,'https://playagame.ai',30);
   roomAction(room,first,{action:'transfer',player:secondState.me.id},31);
   assert.throws(()=>roomAction(room,first,{action:'transfer',player:before.me.id},32),{status:403});
+  assert.throws(()=>roomAction(room,first,{action:'set-mode',remote:false},32),{status:403});
+  assert.equal(secondState.remote,true);
+  roomAction(room,second,{action:'set-mode',remote:false},33);
+  assert.equal(roomState(room,first,'https://playagame.ai',33).remote,false);
   assert.equal(roomState(room,second,'https://playagame.ai',32).canManage,true);
   assert.notEqual(before.me.task,secondState.me.task);
   assert.ok(before.players.every(player=>!Object.hasOwn(player,'task')));
@@ -75,6 +83,9 @@ test('Not My President restricts the edit to three words and saves the reader’
   act(first,'advance');
   assert.ok(snapshot(first).press.story);
   assert.equal(snapshot(second).press.story,undefined);
+  act(first,'set-mode',{remote:true});
+  assert.deepEqual(snapshot(second).press.story,snapshot(first).press.story);
+  assert.equal(snapshot(second).press.canRead,false);
   assert.throws(()=>act(second,'press-open'),{status:403});
   act(first,'press-open');
   const {text,targets} = snapshot(first).press.reactions[0];
@@ -90,6 +101,9 @@ test('Not My President restricts the edit to three words and saves the reader’
   assert.equal(entries.length,3);
   assert.equal(firstEntry.text,text.slice(0,match.index)+'kazoo'+text.slice(match.index+match[0].length));
   assert.deepEqual(firstEntry.change,[match.index,5]);
+  assert.deepEqual(snapshot(second).entries.map(entry=>entry.text),entries.map(entry=>entry.text));
+  assert.ok(snapshot(second).entries.every(entry=>!Object.hasOwn(entry,'author')));
+  act(first,'set-mode',{remote:false});
   assert.deepEqual(snapshot(second).entries,[]);
   assert.throws(()=>act(second,'press-cabinet'),{status:403});
   act(first,'press-cabinet');
@@ -154,6 +168,9 @@ test('Admit It scores question leaders and awards three points for the culprit a
     roomAction(room,token,{action,phase:room.phase,round:room.number,clue,choice},2);
   assert.equal(snapshot(first).admit.story.title,'The Mayor’s Prize Pig');
   assert.equal(snapshot(second).admit.story,undefined);
+  roomAction(room,first,{action:'set-mode',remote:true},2);
+  assert.deepEqual(snapshot(second).admit.story,snapshot(first).admit.story);
+  assert.equal(snapshot(second).admit.canRead,false);
   assert.throws(()=>act(second,'admit-open',0),{status:403});
   const votes = [[scott,scott,scott],[scott,kevin,kevin],[kevin,kevin,deb]];
   for (let clue=0; clue<votes.length; clue++) {
@@ -274,14 +291,19 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   });
   assert.deepEqual(roomState(room,second,url,2).reading,{active:false});
   assert.deepEqual(roomState(room,second,url,2).entries,[]);
+  roomAction(room,first,{action:'set-mode',remote:true},2);
+  assert.deepEqual(roomState(room,second,url,2).reading,{...firstReading,active:false});
   assert.throws(()=>read(second,'read-next',0),{status:403});
   assert.throws(()=>read(first,'open-ballot',0),{status:409});
   assert.throws(()=>read(first,'read-back',0),{status:409});
   read(first,'read-next',0);
   assert.equal(roomState(room,first,url,2).reading.index,1);
+  assert.equal(roomState(room,second,url,2).reading.text,roomState(room,first,url,2).reading.text);
   assert.throws(()=>read(first,'read-next',0),{status:409});
   read(first,'read-back',1);
   assert.deepEqual(roomState(room,first,url,2).reading,firstReading);
+  roomAction(room,first,{action:'set-mode',remote:false},2);
+  assert.deepEqual(roomState(room,second,url,2).reading,{active:false});
   openPlotBallot(room,first,2);
   const ballot=roomState(room,first,url,2).entries;
   const winner=ballot.find(entry=>entry.own);
