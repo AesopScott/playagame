@@ -1,0 +1,68 @@
+import { DurableObject } from 'cloudflare:workers';
+import { routeRooms } from './room-api.mjs';
+import { GameError, newRoom, joinRoom, roomAction, roomState, tick } from './room-game.mjs';
+
+export class PartyRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+  }
+
+  async run({ operation, code, data, token, origin }) {
+    const now = Date.now();
+    let expireAt;
+    try {
+      const payload = this.ctx.storage.transactionSync(() => {
+        // Unknown room lookups don't create a table or write to storage.
+        const exists = this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'room_state'").toArray().length;
+        const row = exists ? this.sql.exec('SELECT body FROM room_state WHERE slot = 1').toArray()[0] : null;
+        let room = row ? JSON.parse(row.body) : null;
+        if (room?.expiresAt <= now) room = null;
+        if (operation === 'create') {
+          if (room) throw new GameError('That room code is in use.');
+          ({ room, token } = newRoom(code,data,now));
+          this.sql.exec('CREATE TABLE IF NOT EXISTS room_state (slot INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+          expireAt = room.expiresAt;
+        } else {
+          if (!room) throw new GameError('Room not found. Check the room code.',404);
+          if (operation === 'join') {
+            token = joinRoom(room,data.name);
+          } else {
+            if (!Object.hasOwn(room.players,token)) throw new GameError('Join this room to see its game.',401);
+            if (operation === 'state') {
+              if (tick(room,now)) this.#save(room);
+              return roomState(room,token,origin,now);
+            }
+            tick(room,now);
+            roomAction(room,token,data,now);
+          }
+        }
+        this.#save(room);
+        const state = roomState(room,token,origin,now);
+        return operation === 'action' ? {state} : {token,state};
+      });
+      if (expireAt) await this.ctx.storage.setAlarm(expireAt);
+      return {status:200,payload};
+    } catch (error) {
+      if (error instanceof GameError) return {status:error.status,payload:{error:error.message}};
+      throw error;
+    }
+  }
+
+  #save(room) {
+    this.sql.exec('INSERT OR REPLACE INTO room_state (slot,body) VALUES (1,?)',JSON.stringify(room));
+  }
+
+  async alarm() {
+    const row = this.sql.exec('SELECT body FROM room_state WHERE slot = 1').toArray()[0];
+    if (!row) return;
+    const { expiresAt } = JSON.parse(row.body);
+    if (expiresAt > Date.now()) await this.ctx.storage.setAlarm(expiresAt);
+    else this.sql.exec('DELETE FROM room_state WHERE slot = 1');
+  }
+}
+
+
+export default {
+  fetch: (request, env) => routeRooms(request, env)
+};
