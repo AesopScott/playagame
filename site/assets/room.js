@@ -1,6 +1,6 @@
 'use strict';
 
-import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
+import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-session.mjs';
 
 (() => {
   const root = document.querySelector('#game');
@@ -13,7 +13,6 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const safe = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
   const dataGame = document.body.dataset.game;
-  const roomKey = code => 'playagame-room-' + code;
   const shortKey = code => 'playagame-invite-room-' + code;
   const short = query.get('invite') || '';
   const remember = (code, token) => localStorage.setItem(roomKey(code), token);
@@ -815,6 +814,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     } catch (problem) {
       if (currentVersion !== version) return;
       if ([401,404].includes(problem.status)) {
+        if (chiefSource) chiefSource.stop();
         localStorage.removeItem(roomKey(code));
         token = '';
         state = null;

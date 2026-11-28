@@ -42,4 +42,8 @@ export class InviteDirectory extends DurableObject {
   activate(room,owner,expiresAt) {
     this.sql.exec('UPDATE invites SET started = 1, expiresAt = ? WHERE room = ? AND owner = ?',expiresAt,room,owner);
   }
+
+  release(room,owner) {
+    this.sql.exec('DELETE FROM invites WHERE room = ? AND owner = ?',room,owner);
+  }
 }

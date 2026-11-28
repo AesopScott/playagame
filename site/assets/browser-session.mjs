@@ -1,6 +1,8 @@
 import { encode } from './uqr.mjs';
 
 const storageKey = 'playagame-browser-session-v1';
+const roomPrefix = 'playagame-room-';
+export const roomKey = code => roomPrefix + code;
 
 function randomHex(bytes) {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), value => value.toString(16).padStart(2,'0')).join('');
@@ -80,3 +82,47 @@ export function showInvite(parent,url,title) {
   parent.replaceChildren(inviteCanvas(address.href),actions);
   parent.classList.add('invite-content');
 }
+
+function savedRooms() {
+  const keys = Array.from({length:localStorage.length},(_,index) => localStorage.key(index));
+  return keys.filter(key => key?.startsWith(roomPrefix)).map(key => ({
+    key, code:key.slice(roomPrefix.length), token:localStorage.getItem(key)
+  })).filter(({code,token}) => token && /^(?:[A-HJ-NP-Z2-9]{5}|[A-HJ-NP-Z2-9]{16})$/.test(code));
+}
+
+async function endHostedRoom({key,code,token}) {
+  const response = await fetch('/api/close',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},
+    body:JSON.stringify({room:code}),
+    signal:AbortSignal.timeout(10000)
+  });
+  if (response.status === 403) return false;
+  if (!response.ok && ![401,404].includes(response.status)) throw new Error('Room close failed.');
+  if (localStorage.getItem(key) === token) localStorage.removeItem(key);
+  return response.ok;
+}
+
+const endGames = document.querySelector('[data-end-games]');
+if (endGames) endGames.addEventListener('click', async () => {
+  const feedback = document.querySelector('[data-end-games-status]');
+  const rooms = savedRooms();
+  if (!rooms.length) {
+    feedback.textContent = 'You have no open games in this browser.';
+    return;
+  }
+  if (!window.confirm('End all multiplayer games you host from this browser? Everyone in those rooms will be disconnected.')) return;
+
+  endGames.disabled = true;
+  feedback.textContent = 'Ending your games…';
+  try {
+    const results = await Promise.allSettled(rooms.map(endHostedRoom));
+    const ended = results.filter(result => result.status === 'fulfilled' && result.value).length;
+    const failed = results.some(result => result.status === 'rejected');
+    const summary = ended ? 'Ended ' + ended + (ended === 1 ? ' game.' : ' games.') : '';
+    feedback.textContent = failed ? (summary + ' Some games may still be open. Try again.').trim()
+      : summary || 'You have no open games in this browser.';
+  } finally {
+    endGames.disabled = false;
+  }
+});
