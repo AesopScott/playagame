@@ -41,7 +41,10 @@ export class PartyRoom extends DurableObject {
           if (operation === 'join') {
             token = joinRoom(room,data.name);
           } else {
-            if (!Object.hasOwn(room.players,token)) throw new GameError('Join this room to see its game.',401);
+            if (!Object.hasOwn(room.players,token)) {
+              const removed = Object.hasOwn(room.departed ?? {},token);
+              throw new GameError(removed ? 'The game master removed you from this room.' : 'Join this room to see its game.',401);
+            }
             if (operation === 'state') {
               if (tick(room,now)) this.#save(room);
               return roomState(room,token,origin,now);

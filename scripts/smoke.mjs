@@ -76,6 +76,12 @@ assert.equal((await api('create',masterRequest)).token,shortRoom.token);
 const shortJoin = await api('join',{room:short,name:'Short-link player'});
 assert.equal(shortJoin.state.code,privateRoom);
 assert.equal(shortJoin.state.remote,true);
+const removal = {room:privateRoom,action:'remove-player',player:shortJoin.state.me.id};
+await api('action',removal,shortJoin.token,403);
+const updated = await api('action',removal,shortRoom.token);
+assert.deepEqual(updated.state.players.map(player=>player.name),['Short-link host']);
+assert.match((await api('state?room='+privateRoom,undefined,shortJoin.token,401)).error,/removed you/);
+assert.equal((await api('join',{room:short,name:'Replacement player'})).state.players.length,2);
 assert.equal(new URL((await request('/'+invites[3].short)).url).pathname,'/games/game-of-gnomes/');
 console.log('Verified unique three-digit invites, repeat visits, delayed joining, and the Game of Gnomes launch link.');
 

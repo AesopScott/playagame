@@ -37,6 +37,80 @@ test('the current game master can change play mode without exposing private obje
   assert.ok(before.players.every(player=>!Object.hasOwn(player,'task')));
 });
 
+test('the game master can remove a lobby player and free their seat', () => {
+  const {room,token:host} = newRoom('ABCDE',{game:'admit',rounds:1,name:'Host'},0);
+  const guest = joinRoom(room,'Guest');
+  const remove = {action:'remove-player',player:room.players[guest].id};
+  assert.throws(()=>roomAction(room,guest,{...remove,player:room.players[host].id},0),{status:403});
+  assert.throws(()=>roomAction(room,host,{...remove,player:room.players[host].id},0),{status:400});
+  roomAction(room,host,remove,0);
+  assert.deepEqual(Object.keys(room.players),[host]);
+  assert.equal(room.rounds,1);
+  joinRoom(room,'Riley');
+  joinRoom(room,'Morgan');
+  assert.equal(room.rounds,3);
+});
+
+test('removing an active player restarts the plot round and invalidates the old draft', () => {
+  const {room,token:host} = newRoom('ABCDE',{game:'plot',rounds:5,name:'Host'},0);
+  const second = joinRoom(room,'Riley');
+  const third = joinRoom(room,'Casey');
+  const guest = joinRoom(room,'Morgan');
+  roomAction(room,host,{action:'advance',phase:'lobby',round:0},0);
+  room.players[host].points = 4;
+  const draft = {action:'submit',phase:'write',round:1,replacements:[{choice:'0'},{choice:'0'},{choice:'0'}]};
+  roomAction(room,host,draft,1);
+  roomAction(room,host,{action:'remove-player',player:room.players[guest].id},2);
+  const state = roomState(room,host,'https://playagame.ai',2);
+  assert.equal(state.phase,'write');
+  assert.equal(state.round,1);
+  assert.equal(state.me.submitted,false);
+  assert.equal(state.players[0].points,4);
+  assert.equal(state.revision,1);
+  assert.throws(()=>roomAction(room,host,draft,3),{status:409});
+  for (const token of [host,second,third]) roomAction(room,token,{...draft,revision:1},3);
+  assert.equal(room.phase,'read');
+  assert.equal(roomState(room,host,'https://playagame.ai',3).reading.count,3);
+  roomAction(room,host,{action:'remove-player',player:room.players[second].id},4);
+  assert.equal(room.phase,'lobby');
+  assert.equal(room.number,0);
+  assert.equal(room.players[host].points,0);
+  assert.equal(room.story,room.originalStory);
+});
+
+test('Admit It preserves a removed culprit in the revealed case and skips their future reading turn', () => {
+  const {room,token:host} = newRoom('ABCDE',{game:'admit',rounds:1,name:'Host'},0);
+  const guest = joinRoom(room,'Culprit');
+  const remaining = joinRoom(room,'Remaining');
+  const fourth = joinRoom(room,'Fourth');
+  const tokens = [host,guest,remaining,fourth];
+  const culprit = room.players[guest].id;
+  const act = (token, action, extra={}) =>
+    roomAction(room,token,{action,phase:room.phase,round:room.number,revision:room.revision,clue:room.admit?.clue,...extra},0);
+  act(host,'advance');
+  for (let clue=0; clue<3; clue++) {
+    act(host,'admit-open');
+    for (const token of tokens) act(token,'admit-pick',{choice:culprit});
+  }
+  for (const token of tokens) act(token,'admit-accuse',{choice:culprit});
+  for (let clue=0; clue<3; clue++) {
+    for (const token of tokens) act(token,'admit-ready');
+  }
+  act(host,'remove-player',{player:culprit});
+  const result = roomState(room,host,'https://playagame.ai',0);
+  assert.equal(result.phase,'result');
+  assert.equal(result.admit.culpritName,'Culprit');
+  assert.equal(result.admit.predictionName,'Culprit');
+  assert.equal(result.rounds,3);
+  act(host,'admit-ready');
+  act(remaining,'admit-ready');
+  act(fourth,'admit-ready');
+  const next = roomState(room,remaining,'https://playagame.ai',0);
+  assert.equal(next.round,2);
+  assert.equal(next.admit.canRead,true);
+  assert.equal(room.players[host].points,6);
+});
+
 test('elapsed writing with no submissions reveals cleanly',() => {
   const {room,token}=newRoom('ABCDE',{game:'press',rounds:1,name:'Ames'},0);
   room.pressCabinet=false;
