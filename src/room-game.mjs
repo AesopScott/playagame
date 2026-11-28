@@ -1,5 +1,5 @@
-import decks from './party-scenarios.json' with { type: 'json' };
 import admitCases from './admit-cases.json' with { type: 'json' };
+import pressCases from './press-cases.json' with { type: 'json' };
 import { plotDrafts } from './plot-drafts.mjs';
 
 const TITLES = { plot: 'Lost the Plot', admit: 'Admit It', press: 'Not My President' };
@@ -43,13 +43,16 @@ export function newRoom(code, {game, rounds, name}, now) {
     throw new GameError('Choose a game and a valid number of rounds.', 400);
   }
   if (game === 'plot') rounds = PLOT_ROUNDS;
-  if (game === 'admit') rounds = 1;
+  if (game === 'admit' || game === 'press') rounds = 1;
   const [storyTitle, originalStory] = game === 'plot' ? shuffle(STORIES)[0] : [null, null];
+  const deck = game === 'admit' ? admitCases
+    : game === 'press' ? shuffle(pressCases) : [];
   const room = {
     code, game, rounds, storyTitle, originalStory, story: originalStory, history: [],
     players: {}, master: null, phase: 'lobby', number: 0, deadline: null,
     admitGroupVote: game === 'admit',
-    deck: game === 'admit' ? admitCases : shuffle(decks[game] ?? []).slice(0,rounds),
+    pressCabinet: game === 'press',
+    deck,
     scene: null, culprit: null, dossiers: [], entries: {}, order: [], votes: {}, result: null,
     expiresAt: now + ROOM_LIFETIME
   };
@@ -66,7 +69,7 @@ export function joinRoom(room, value) {
   }
   const token = crypto.randomUUID() + crypto.randomUUID();
   room.players[token] = { name, id: publicId(), points: 0, deductions: 0 };
-  if (room.admitGroupVote) room.rounds = Object.keys(room.players).length;
+  if (room.admitGroupVote || room.pressCabinet) room.rounds = Object.keys(room.players).length;
   room.master ??= token;
   return token;
 }
@@ -77,6 +80,13 @@ function startRound(room, now) {
   room.votes = {};
   room.order = [];
   room.result = null;
+  if (room.pressCabinet) {
+    room.scene = room.deck[room.number - 1];
+    room.press = {ready:{}};
+    room.phase = 'press-story';
+    room.deadline = null;
+    return;
+  }
   if (room.admitGroupVote) {
     room.scene = room.deck[room.number - 1];
     room.admit = {clue:0, ballots:room.scene.traits.map(() => ({})), predictions:{}, ready:{}};
@@ -139,6 +149,53 @@ function roundReader(room) {
   return players[(room.number - 1) % players.length];
 }
 
+function finishScoredGame(room, gameState) {
+  const players = Object.values(room.players);
+  const highScore = Math.max(...players.map(player => player.points));
+  const leaders = players.filter(player => player.points === highScore);
+  gameState.champion = shuffle(leaders)[0].id;
+  gameState.finalTie = leaders.length > 1;
+  room.phase = 'final';
+}
+
+function actPress(room, token, {action,choice}, now) {
+  if (!room.pressCabinet || !room.press) throw new GameError('That action isn’t available.',403);
+  const reader = roundReader(room);
+  const count = Object.keys(room.players).length;
+  if (action === 'press-open' && room.phase === 'press-story') {
+    if (token !== reader) throw new GameError('Only the reader can open the crisis.',403);
+    room.phase = 'press-write';
+  } else if (action === 'press-cabinet' && room.phase === 'press-read') {
+    if (token !== reader) throw new GameError('Only the reader can open the cabinet vote.',403);
+    room.phase = 'press-vote';
+  } else if (action === 'press-vote' && ['press-vote','press-reader-vote'].includes(room.phase)) {
+    if ((token === reader) !== (room.phase === 'press-reader-vote')) {
+      throw new GameError('The cabinet votes first, then the reader votes.',403);
+    }
+    if (Object.hasOwn(room.votes,token)) throw new GameError('Your vote is already locked.');
+    if (typeof choice !== 'string' || !Object.hasOwn(room.entries,choice) || room.entries[choice].author === token) {
+      throw new GameError('Vote for another player’s solution.',400);
+    }
+    room.votes[token] = choice;
+    if (token === reader) {
+      const counts = Object.fromEntries(room.order.map(id => [id,0]));
+      for (const id of Object.values(room.votes)) counts[id]++;
+      for (const id of room.order) room.players[room.entries[id].author].points += counts[id];
+      room.result = {counts};
+      room.phase = 'result';
+    } else if (Object.keys(room.votes).length === count - 1) {
+      room.phase = 'press-reader-vote';
+    }
+  } else if (action === 'press-ready' && room.phase === 'result') {
+    room.press.ready[token] = true;
+    if (Object.keys(room.press.ready).length < count) return;
+    if (room.number < room.rounds) startRound(room,now);
+    else finishScoredGame(room,room.press);
+  } else {
+    throw new GameError('That action isn’t available at this stage.');
+  }
+}
+
 function actAdmit(room, token, {action, clue, choice}, now) {
   if (!room.admitGroupVote || !room.admit) throw new GameError('That action isn’t available.',403);
   const session = room.admit;
@@ -182,11 +239,7 @@ function actAdmit(room, token, {action, clue, choice}, now) {
     } else if (room.number < room.rounds) {
       startRound(room,now);
     } else {
-      const highScore = Math.max(...players.map(player => player.points));
-      const leaders = players.filter(player => player.points === highScore);
-      session.champion = shuffle(leaders)[0].id;
-      session.finalTie = leaders.length > 1;
-      room.phase = 'final';
+      finishScoredGame(room,session);
     }
   } else {
     throw new GameError('That action isn’t available at this stage.');
@@ -320,19 +373,23 @@ function advance(room, now) {
   }
 }
 
-function editReaction(room, {reaction, word, replacement}) {
-  if (!Number.isInteger(reaction) || reaction < 0 || reaction >= 4 || !Number.isInteger(word) || typeof replacement !== 'string') {
+function editReaction(room, {reaction,word,replacement}) {
+  if (!Number.isInteger(reaction) || reaction < 0 || reaction >= room.scene.reactions.length || !Number.isInteger(word)) {
     throw new GameError('Pick a reaction and one word to replace.',400);
   }
-  const original = room.scene.reactions[reaction];
-  const match = Array.from(original.matchAll(words))[word];
-  const substitute = replacement.trim();
+  const line = room.scene.reactions[reaction];
+  if (room.pressCabinet && !line.targets.includes(word)) {
+    throw new GameError('Choose one of the three words shown.',400);
+  }
+  const text = room.pressCabinet ? line.text : line;
+  const match = Array.from(text.matchAll(words))[word];
+  const substitute = typeof replacement === 'string' ? replacement.trim() : '';
   if (!match || substitute.length > 35 || !wordOnly.test(substitute) || normalized(substitute) === normalized(match[0])) {
     throw new GameError('Enter one word that differs from the original.',400);
   }
   return {
-    text: original.slice(0,match.index) + substitute + original.slice(match.index + match[0].length),
-    change: [match.index, substitute.length]
+    text:text.slice(0,match.index) + substitute + text.slice(match.index + match[0].length),
+    change:[match.index,substitute.length]
   };
 }
 
@@ -359,7 +416,8 @@ function editPlotDraft(draft, replacements) {
 }
 
 function submit(room, token, data, now) {
-  if (room.phase !== 'write' || Object.values(room.entries).some(entry => entry.author === token)) {
+  const writePhase = room.pressCabinet ? 'press-write' : 'write';
+  if (room.phase !== writePhase || Object.values(room.entries).some(entry => entry.author === token)) {
     throw new GameError('Submissions are closed or your entry is already locked.');
   }
   let entry;
@@ -379,7 +437,14 @@ function submit(room, token, data, now) {
     }
   }
   room.entries[publicId()] = { author: token, ...entry };
-  if (Object.keys(room.entries).length === Object.keys(room.players).length) openVote(room,now);
+  if (Object.keys(room.entries).length === Object.keys(room.players).length) {
+    if (room.pressCabinet) {
+      room.order = shuffle(Object.keys(room.entries));
+      room.phase = 'press-read';
+    } else {
+      openVote(room,now);
+    }
+  }
 }
 
 function vote(room,token,{choice,guess}) {
@@ -415,7 +480,7 @@ export function roomAction(room, token, data, now) {
   if (data.phase !== room.phase || data.round !== room.number) throw new GameError('The round has moved on. The screen will refresh.');
   switch (action) {
     case 'advance':
-      if (room.admitGroupVote && room.phase !== 'lobby') throw new GameError('Admit It moves on when the players are ready.');
+      if ((room.admitGroupVote || room.pressCabinet) && room.phase !== 'lobby') throw new GameError('The game moves on when the players are ready.');
       if (room.plotReadAloud && room.phase === 'result') throw new GameError('The next round starts when everyone is ready.');
       advance(room,now);
       break;
@@ -430,6 +495,10 @@ export function roomAction(room, token, data, now) {
     case 'admit-accuse':
     case 'admit-undo':
     case 'admit-ready': actAdmit(room,token,data,now); break;
+    case 'press-open':
+    case 'press-cabinet':
+    case 'press-vote':
+    case 'press-ready': actPress(room,token,data,now); break;
     default: throw new GameError('That action isn’t available.',403);
   }
 }
@@ -490,7 +559,7 @@ export function roomState(room, token, origin, now) {
     me.task = token === room.culprit ? 'You did it. Confess or accuse someone else.' : 'You didn’t do it. Follow the clues, or make a funny false confession.';
   }
   let scene = null;
-  if (room.scene && !room.admitGroupVote) {
+  if (room.scene && !room.admitGroupVote && !room.pressCabinet) {
     const {title, place, report, president, country, reactions, fields, clues, prompt, reveal: ending} = room.scene;
     scene = room.game === 'press' ? {title,place,report,president,country,reactions} :
       {title,place,report,clues,prompt,fields:fields.map(field=>field[0]),dossiers:room.dossiers,reveal:revealed ? ending : undefined};
@@ -510,7 +579,26 @@ export function roomState(room, token, origin, now) {
     const author = room.players[room.entries[choice].author];
     me.authorGuess = {correct:guess === author.id, author:author.name};
   }
-  const entries = (reading ? [] : room.order).map((id,i) => {
+  let press = null;
+  let showEntries = !reading;
+  if (room.press) {
+    const reader = roundReader(room);
+    const canRead = reader === token;
+    const {ready,champion,finalTie} = room.press;
+    press = {reader:room.players[reader].name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
+    if (room.phase === 'press-story' && canRead) {
+      const {title,place,president,country,report} = room.scene;
+      press.story = {title,place,president,country,report};
+    }
+    if (room.phase === 'press-write') press.reactions = room.scene.reactions;
+    if (room.phase === 'final') {
+      press.champion = champion;
+      press.finalTie = finalTie;
+    }
+    showEntries = room.phase === 'result' || (canRead && ['press-read','press-reader-vote'].includes(room.phase)) ||
+      (!canRead && room.phase === 'press-vote');
+  }
+  const entries = (showEntries ? room.order : []).map((id,i) => {
     const entry = room.entries[id];
     const visible = {id, letter:String.fromCharCode(65+i), text:entry.text, label:entry.label ?? null, change:entry.change ?? null, own:entry.author === token};
     if (entry.changes) visible.changes = entry.changes;
@@ -529,11 +617,12 @@ export function roomState(room, token, origin, now) {
     me, scene, entries, result:room.admitGroupVote && !revealed ? null : room.result, reading, plotReadAloud:room.plotReadAloud ?? false,
     admitGroupVote:room.admitGroupVote ?? false,
     admit:room.admit ? admitState(room,token) : null,
+    pressCabinet:room.pressCabinet ?? false, press,
     story:room.phase === 'final' ? room.completedStory ?? room.story : room.story,
     next:room.phase === 'result' ? afterRound(room) : null,
     suddenDeath:room.game === 'plot' && room.number > room.rounds,
     champion:room.phase === 'final' && room.game === 'plot' ? plotChampion(room) : null,
-    players:Object.values(room.players).map(({id,name,points,deductions})=>room.admitGroupVote && room.phase !== 'final'
+    players:Object.values(room.players).map(({id,name,points,deductions})=>(room.admitGroupVote || room.pressCabinet) && room.phase !== 'final'
       ? {id,name} : {id,name,points,deductions}),
     joinUrl:origin + (room.invite ? '/' + room.invite.short : '/room/?room=' + room.code),
     storyTitle:room.phase === 'final' ? room.storyTitle : null,

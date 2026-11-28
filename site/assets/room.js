@@ -8,7 +8,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   const definitions = {
     plot: ['Lost the Plot', 'Change three words, read the responses aloud, then vote for the funniest and guess who wrote it.'],
     admit: ['Admit It', 'Match three strange clues to people in the room, then predict who’ll get the most accusations.'],
-    press: ['Not My President', 'A fictional crisis. Pick one of four presidential reactions, change one word, and vote for the funniest statement.']
+    press: ['Not My President', 'Read a ridiculous crisis, rewrite the president’s solution with one word, and vote for the funniest.']
   };
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const safe = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
@@ -29,9 +29,14 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
   let version = 0;
   let draft;
   let admitAccusationOpen = false;
-  let admitAudio;
+  let roomAudio;
   let lastAdmitCue;
+  let lastPressCue;
+  let chiefBuffer;
+  let chiefSource;
   let plotProgress;
+  const admitCue = [147,185,165,131,196,208];
+  const pressCue = [262,330,392,523];
 
   const actionButton = (label, action, extra = '') => `<button class="button" type="button" data-control="${action}" ${extra}>${label}</button>`;
   const heading = (eyebrow, title, extra = '') =>
@@ -42,7 +47,8 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     const [title, description] = definitions[dataGame];
     const fixedRounds = {
       plot: '<p class="helper">5 rounds per plot</p><input type="hidden" name="rounds" value="5">',
-      admit: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
+      admit: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">',
+      press: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
     };
     const rounds = fixedRounds[dataGame] ?? '<label class="field">Rounds<select name="rounds"><option>1</option><option>3</option><option selected>6</option></select></label>';
     return `<div class="setup-grid">
@@ -119,7 +125,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
 
   function management(s) {
     if (s.phase === 'final' || (s.phase === 'read' && !s.reading.active)) return '';
-    if (s.admitGroupVote && !['lobby','result'].includes(s.phase)) return '';
+    if ((s.admitGroupVote || s.pressCabinet) && !['lobby','result'].includes(s.phase)) return '';
     if (!s.canManage) {
       const master = s.players.find(player => player.id === s.masterId);
       return `<p class="helper">Game master · <strong>${safe(master.name)}</strong></p>`;
@@ -134,7 +140,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       lobby: actionButton('Start game →','advance',s.players.length < 3 ? 'disabled' : ''),
       write: s.plotReadAloud ? '' : actionButton('Open voting early','advance','data-min-ready'),
       vote: s.game === 'plot' ? '' : actionButton('Reveal votes early','advance'),
-      result: s.plotReadAloud || s.admitGroupVote ? '' : actionButton(nextLabel,'advance')
+      result: s.plotReadAloud || s.admitGroupVote || s.pressCabinet ? '' : actionButton(nextLabel,'advance')
     };
     const targets = s.players.filter(player => player.id !== s.me.id);
     const transfer = targets.length ? `<details class="master-transfer">
@@ -172,13 +178,18 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       </div></fieldset>
       <label class="field">Your funny explanation<textarea name="text" required maxlength="220" placeholder="${safe(s.scene.prompt)}"></textarea></label>
       <button class="button" type="submit">Lock in my story →</button></form></section>`;
-    return `<section class="panel"><form class="stack" data-room-form="submit"><h2>You have the floor</h2>
-      <fieldset><legend>Pick one of four reactions</legend><div class="choice-list">
-        ${s.scene.reactions.map((line,index) => `<button type="button" class="reaction" data-control="pick-reaction"
-          data-index="${index}" aria-pressed="false"><span class="letter">${String.fromCharCode(65+index)}</span><span>${safe(line)}</span></button>`).join('')}
+    return pressForm(s.scene.reactions);
+  }
+
+  function pressForm(reactions, staged = false) {
+    return `<section class="panel"><form class="stack" data-room-form="submit"><h2>${staged ? 'Pick a solution' : 'You have the floor'}</h2>
+      <fieldset><legend>${staged ? 'Four solutions' : 'Pick one of four reactions'}</legend><div class="choice-list">
+        ${reactions.map((line,index) => `<button type="button" class="reaction" data-control="pick-reaction"
+          data-index="${index}" aria-pressed="false"><span class="letter">${String.fromCharCode(65+index)}</span>
+          <span>${safe(staged ? line.text : line)}</span></button>`).join('')}
       </div></fieldset>
       <div id="word-editor" class="stack"><p class="helper">Choose a reaction to edit one word.</p></div>
-      <button class="button" type="submit" disabled>Submit statement →</button>
+      <button class="button" type="submit" disabled>${staged ? 'Mission Accomplished' : 'Submit statement →'}</button>
     </form></section>`;
   }
 
@@ -254,17 +265,20 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
 
   function pressEditor() {
     const editor = root.querySelector('#word-editor');
-    const line = state.scene.reactions[draft.reaction];
+    const reaction = (state.pressCabinet ? state.press.reactions : state.scene.reactions)[draft.reaction];
+    const line = state.pressCabinet ? reaction.text : reaction;
     const matches = words(line);
+    const choices = state.pressCabinet ? reaction.targets : matches.map((_,index) => index);
     const picked = matches[draft.word];
-    editor.innerHTML = `<fieldset><legend>Tap the word to replace</legend><div class="room-words">
-      ${matches.map((match,index) => `<button type="button" class="word" data-control="pick-word"
-          data-index="${index}" aria-pressed="${draft.word === index}">${safe(match[0])}</button>`).join('')}
+    editor.innerHTML = `<fieldset><legend tabindex="-1">${state.pressCabinet ? 'Choose one of these three words to change' : 'Tap the word to replace'}</legend><div class="room-words">
+      ${choices.map(index => `<button type="button" class="word" data-control="pick-word"
+          data-index="${index}" aria-pressed="${draft.word === index}">${safe(matches[index][0])}</button>`).join('')}
       </div></fieldset>${picked ? `<label class="field">Replace “${safe(picked[0])}” with
         <input name="replacement" type="text" placeholder="One word" maxlength="35" required autocomplete="off">
       </label><p class="preview" data-word-preview>${mark(line,picked.index,picked[0].length)}</p>` : ''}`;
-    editor.closest('form').querySelector('[type="submit"]').disabled = !picked;
+    editor.closest('form').querySelector('[type="submit"]').disabled = !picked || state.pressCabinet;
     if (picked) editor.querySelector('[name="replacement"]').focus();
+    else if (state.pressCabinet) editor.querySelector('legend').focus();
   }
 
   function entryText(entry) {
@@ -418,7 +432,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
               <span>${votes} ${votes === 1 ? 'vote' : 'votes'}${s.admit.leaders.includes(id) ? ' · Most votes' : ''}</span></li>`;
           }).join('')}</ol>
           ${admitContinue(s,label)}
-          ${clue === 0 && admitAudio?.state !== 'running' ? '<button class="button secondary" type="button" data-control="admit-sound">Play reveal sound</button>' : ''}`);
+          ${clue === 0 && roomAudio?.state !== 'running' ? '<button class="button secondary" type="button" data-control="admit-sound">Play reveal sound</button>' : ''}`);
       }
       case 'result': return admitResults(s);
       case 'final': return admitFinal(s);
@@ -463,6 +477,65 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         <strong>${safe(name)}</strong><span>${points} ${points === 1 ? 'point' : 'points'}</span></li>`).join('')}</ol>${again}`);
   }
 
+  const pressCount = label => `<p class="helper" data-press-count="${label}"></p>`;
+
+  function pressEntries(s, voting) {
+    return `<ol class="room-entries">${s.entries.map(entry => `<li class="room-result">
+      <strong>Solution ${entry.letter}${voting && entry.own ? ' · Yours' : ''}</strong>
+      <div class="ballot-line">${entryText(entry)}</div>
+      ${voting && !entry.own ? `<div>${actionButton('Winner','press-vote',
+        `data-choice="${safe(entry.id)}" aria-label="Winner, solution ${entry.letter}"`)}</div>` : ''}
+    </li>`).join('')}</ol>`;
+  }
+
+  function pressScreen(s) {
+    const {canRead,story,reader,reactions,ready,champion,finalTie} = s.press;
+    switch (s.phase) {
+      case 'press-story':
+        return canRead ? box(safe(story.title), `<p class="eyebrow">${safe(story.place)} · Read aloud</p>
+          <p><strong>${safe(story.president)}</strong><br>${safe(story.country)}</p>
+          <div class="stack">${story.report.split('\n\n').map(paragraph => `<p class="story-line">${safe(paragraph)}</p>`).join('')}</div>
+          ${actionButton('Solve This Crisis','press-open')}`)
+          : box('Listen to the crisis',`<p>${safe(reader)} is reading the story aloud.</p>`);
+      case 'press-write':
+        return s.me.submitted ? box('Mission accomplished',`<p>Waiting for the other solutions.</p>${pressCount('submitted')}`)
+          : pressForm(reactions,true);
+      case 'press-read':
+        return canRead ? box('Read every solution aloud',pressEntries(s,false) + actionButton('Cabinet Input','press-cabinet'))
+          : box('Listen to the solutions',`<p>${safe(reader)} will read everyone’s solution aloud.</p>`);
+      case 'press-vote':
+      case 'press-reader-vote':
+        if (canRead && s.phase === 'press-vote') return box('The cabinet is voting',pressCount('voted'));
+        if (!canRead && s.phase === 'press-reader-vote') return box('The reader is voting',`<p>${safe(reader)} gets the last vote.</p>`);
+        if (s.me.voted) return box('Vote locked',pressCount('voted'));
+        return box('Vote for the best solution',pressEntries(s,true));
+      case 'result': {
+        const entries = [...s.entries].sort((a,b) => b.votes-a.votes);
+        const myPoints = entries.find(entry => entry.own).votes;
+        const next = s.round < s.rounds ? 'NEXT CRISIS' : 'HAIL TO THE CHIEF';
+        return box('Crisis results',`<p class="role-note">You earned <strong>${myPoints}</strong> ${myPoints === 1 ? 'point' : 'points'}.</p>
+          <ol class="room-entries">${entries.map(entry => `<li class="room-result">
+            <div class="entry-meta"><strong>${safe(entry.author)}</strong>
+              <span>${entry.votes} ${entry.votes === 1 ? 'vote · 1 point' : 'votes · ' + entry.votes + ' points'}</span></div>
+            <div class="ballot-line">${entryText(entry)}</div>
+          </li>`).join('')}</ol>
+          ${ready ? '<p>Waiting for the other players…</p>' : actionButton(next,'press-ready')}${pressCount('ready')}
+          ${roomAudio?.state !== 'running' ? '<button class="button secondary" type="button" data-control="press-sound">Play result sound</button>' : ''}`);
+      }
+      case 'final': {
+        const winner = s.players.find(player => player.id === champion);
+        const players = [...s.players].sort((a,b) => b.points-a.points || Number(b.id===champion)-Number(a.id===champion));
+        return box(safe(winner.name) + ' wins Not My President',`<p>${winner.points} points across ${s.rounds} rounds.</p>
+          ${finalTie ? '<p>A draw settled the tie for first place.</p>' : ''}
+          <ol class="room-entries">${players.map(player=>`<li class="room-result entry-meta">
+            <strong>${safe(player.name)}</strong><span>${player.points} ${player.points === 1 ? 'point' : 'points'}</span>
+          </li>`).join('')}</ol>
+          <button class="button secondary" type="button" data-control="press-music">Play Hail to the Chief</button>
+          ${dataGame in definitions ? actionButton('Create a new room','new-room') : ''}`);
+      }
+    }
+  }
+
   function updateProgress(s) {
     const clock = root.querySelector('[data-clock]');
     if (clock && s.timeLeft !== null) clock.textContent = Math.floor(s.timeLeft/60) + ':' + String(s.timeLeft%60).padStart(2,'0');
@@ -475,34 +548,78 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     if (ready) ready.textContent = s.readyForRound + ' of ' + s.players.length + ' ready';
     const admitProgress = root.querySelector('[data-admit-count]');
     if (admitProgress) admitProgress.textContent = s.admit.count + ' of ' + s.players.length + ' ' + admitProgress.dataset.admitCount;
+    const pressProgress = root.querySelector('[data-press-count]');
+    if (pressProgress) {
+      const label = pressProgress.dataset.pressCount;
+      const count = {submitted:s.ready,voted:s.voted,ready:s.press.readyCount}[label];
+      const total = s.players.length - (label === 'voted' ? 1 : 0);
+      pressProgress.textContent = count + ' of ' + total + ' ' + label;
+    }
     const advance = root.querySelector('[data-min-ready]');
     if (advance) advance.disabled = s.ready < 2 || pending;
   }
 
-  async function enableAdmitSound() {
+  async function enableRoomAudio() {
     const Audio = window.AudioContext ?? window.webkitAudioContext;
     if (!Audio) return;
     try {
-      admitAudio ??= new Audio();
-      if (admitAudio.state !== 'running') await admitAudio.resume();
+      roomAudio ??= new Audio();
+      if (roomAudio.state !== 'running') await roomAudio.resume();
     } catch { /* The visual reveal remains available. */ }
   }
 
-  function playAdmitCue() {
-    if (admitAudio?.state !== 'running') return;
-    [147,185,165,131,196,208].forEach((frequency,index) => {
-      const start = admitAudio.currentTime + index * .145;
-      const note = admitAudio.createOscillator();
-      const volume = admitAudio.createGain();
+  function playCue(frequencies) {
+    if (roomAudio?.state !== 'running') return;
+    frequencies.forEach((frequency,index) => {
+      const start = roomAudio.currentTime + index * .145;
+      const note = roomAudio.createOscillator();
+      const volume = roomAudio.createGain();
       note.type = 'triangle';
       note.frequency.value = frequency;
       volume.gain.setValueAtTime(.001,start);
       volume.gain.exponentialRampToValueAtTime(.20,start + .02);
       volume.gain.exponentialRampToValueAtTime(.001,start + .17);
-      note.connect(volume).connect(admitAudio.destination);
+      note.connect(volume).connect(roomAudio.destination);
       note.start(start);
       note.stop(start + .18);
     });
+  }
+
+  function loadChiefMusic() {
+    if (!roomAudio) return;
+    chiefBuffer ??= fetch(new URL('./hail-to-the-chief.mp3',import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('Music unavailable');
+        return response.arrayBuffer();
+      })
+      .then(bytes => roomAudio.decodeAudioData(bytes))
+      .catch(() => { chiefBuffer = null; });
+    return chiefBuffer;
+  }
+
+  async function enablePressAudio() {
+    await enableRoomAudio();
+    loadChiefMusic();
+  }
+
+  async function playChiefMusic() {
+    if (roomAudio?.state !== 'running' || chiefSource) return;
+    const gameCode = state.code;
+    const buffer = await loadChiefMusic();
+    if (!buffer || gameCode !== state?.code || state.phase !== 'final' || chiefSource) return;
+    const source = roomAudio.createBufferSource();
+    const volume = roomAudio.createGain();
+    volume.gain.value = .45;
+    source.buffer = buffer;
+    source.connect(volume).connect(roomAudio.destination);
+    chiefSource = source;
+    const control = root.querySelector('[data-control="press-music"]');
+    if (control) control.textContent = 'Stop music';
+    source.onended = () => {
+      if (chiefSource === source) chiefSource = null;
+      if (control) control.textContent = 'Play Hail to the Chief';
+    };
+    source.start();
   }
 
   function render(next) {
@@ -511,7 +628,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     state = next;
     document.body.dataset.game = next.game;
     const key = JSON.stringify([next.code,next.phase,next.round,next.me?.submitted,next.me?.voted,next.me?.roundReady,
-      next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,
+      next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,next.press?.ready,
       next.phase === 'lobby' && next.players]);
     if (displayed !== key) {
       displayed = key;
@@ -524,6 +641,10 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       else if (next.admitGroupVote) {
         const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
         root.innerHTML = `${heading(label,next.title)}<div class="room-stage">${admitScreen(next)}</div>`;
+      }
+      else if (next.pressCabinet) {
+        const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
+        root.innerHTML = `${heading(label,next.title)}<div class="room-stage">${pressScreen(next)}</div>`;
       }
       else if (next.phase === 'read' && !next.reading.active) {
         root.innerHTML = '<header class="round-top plot-wait"><h1>LOST THE PLOT</h1></header>';
@@ -541,7 +662,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
           <div class="${plotBallotPhase ? 'room-stage' : 'round-grid'}">${left}${right}</div>`;
       }
       const controls = '<div class="room-management" id="room-management"></div>';
-      if (next.plotReadAloud || (next.admitGroupVote && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
+      if (next.plotReadAloud || ((next.admitGroupVote || next.pressCabinet) && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
       else root.querySelector('.round-top').insertAdjacentHTML('afterend',controls);
       root.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
       displayedManagement = null;
@@ -551,7 +672,15 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       const cue = next.code + ':' + next.round;
       if (lastAdmitCue !== cue) {
         lastAdmitCue = cue;
-        playAdmitCue();
+        playCue(admitCue);
+      }
+    }
+    if (next.pressCabinet && ['result','final'].includes(next.phase)) {
+      const cue = next.code + ':' + next.round + ':' + next.phase;
+      if (lastPressCue !== cue) {
+        lastPressCue = cue;
+        if (next.phase === 'final') playChiefMusic();
+        else playCue(pressCue);
       }
     }
     const managementKey = JSON.stringify([next.masterId,next.phase,next.players.length]);
@@ -685,7 +814,10 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       case 'transfer': act('action', actionData('transfer', values), button); break;
       case 'vote': act('action', actionData('vote', values), button); break;
       case 'plot-step': choosePlotWord(values,button); break;
-      case 'submit': act('action', actionData('submit', state.game === 'press' ? {...values,...draft} : values), button); break;
+      case 'submit':
+        if (state.pressCabinet) enablePressAudio();
+        act('action', actionData('submit', state.game === 'press' ? {...values,...draft} : values), button);
+        break;
     }
   });
 
@@ -717,14 +849,14 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         act('action',actionData('vote',{choice:button.dataset.choice,guess:button.dataset.player}),button);
         break;
       case 'admit-show-accusation':
-        enableAdmitSound();
+        enableRoomAudio();
         admitAccusationOpen = true;
         render(state);
         root.querySelector('[data-control="admit-accuse"]')?.focus();
         break;
       case 'admit-sound':
-        await enableAdmitSound();
-        playAdmitCue();
+        await enableRoomAudio();
+        playCue(admitCue);
         break;
       case 'admit-undo':
         admitAccusationOpen = true;
@@ -733,8 +865,26 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       case 'admit-pick':
       case 'admit-accuse':
       case 'admit-ready':
-        enableAdmitSound();
+        enableRoomAudio();
         act('action',actionData(button.dataset.control,{clue:state.admit.clue,choice:button.dataset.player}),button);
+        break;
+      case 'press-open':
+      case 'press-cabinet':
+      case 'press-vote':
+      case 'press-ready':
+        enablePressAudio();
+        act('action',actionData(button.dataset.control,{choice:button.dataset.choice}),button);
+        break;
+      case 'press-sound':
+        await enableRoomAudio();
+        playCue(pressCue);
+        break;
+      case 'press-music':
+        if (chiefSource) chiefSource.stop();
+        else {
+          await enableRoomAudio();
+          playChiefMusic();
+        }
         break;
       case 'advance':
         act('action', actionData('advance'), button);
@@ -758,6 +908,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         loadSetupInvite();
         break;
       case 'new-room':
+        if (chiefSource) chiefSource.stop();
         rotateInvite(dataGame);
         version += 1;
         token = '';
@@ -800,9 +951,13 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       return;
     }
     if (event.target.name !== 'replacement') return;
-    const line = state.scene.reactions[draft.reaction];
+    const line = state.pressCabinet ? state.press.reactions[draft.reaction].text : state.scene.reactions[draft.reaction];
     const word = words(line)[draft.word];
     const replacement = event.target.value.trim() || '…';
+    if (state.pressCabinet) {
+      form.querySelector('[type="submit"]').disabled = !event.target.value.trim();
+      error('');
+    }
     root.querySelector('[data-word-preview]').innerHTML = mark(
       line.slice(0,word.index) + replacement + line.slice(word.index+word[0].length),
       word.index, replacement.length

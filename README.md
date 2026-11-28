@@ -6,6 +6,10 @@ In Lost the Plot, each player gets a different secret objective and changes thre
 
 In Admit It, each player takes one turn as reader, in join order. The reader opens the clues one at a time. Everyone names a player for each of three questions, then predicts the culprit. Picking a player tied for the most votes on a question earns one point, and predicting the culprit earns three more. The room advances together through each clue’s results, the culprit reveal, and the next case. After the last case, everyone taps Master Thief to see the winner and final scores. A draw settles a tie for the most accusations or the highest overall score.
 
+In Not My President, each player reads one crisis aloud in join order. Everyone picks one of four solutions and rewrites one of three marked words. The cabinet votes first, then the reader votes. Each vote earns the solution’s author one point. After the last round, everyone taps Hail to the Chief to reveal the winner and play the music. A draw settles a tie for first place.
+
+The finale uses the U.S. Army Ceremonial Band’s recording of “Hail to the Chief,” with the opening ruffles and flourishes trimmed. [U.S. Army Band Ceremonial Music Guide](https://usarmyband.com/ceremonial-music-guide)
+
 Each browser keeps a local session. Opening a game reserves a link such as `playagame.ai/123⟧ and displays a QR code. Reloading preserves the reservation. A pending number is held for 15 minutes and can be renewed while the game page is open. Starting a multiplayer room holds its number until the room expires. The directory assigns codes from `100⟧ to `999⟧ and only recycles released or expired codes. A Game of Gnomes invite opens the solo game on the recipient’s device.
 
 ## Build and verify

@@ -89,7 +89,7 @@ for (const game of ['plot','admit','press']) {
   const action=(token,action,phase,round,data={},status)=>api('action',{room,action,phase,round,...data},token,status);
   await api('state?room='+room,undefined,undefined,401);
   await action(first,'advance','lobby',0);
-  const opening = game==='admit' ? 'admit-story' : 'write';
+  const opening = {admit:'admit-story',press:'press-story',plot:'write'}[game];
   await action(first,'transfer',opening,1,{player:other.me.id});
   await action(first,'advance',opening,1,{},403);
   assert.equal((await state(second)).canManage,true);
@@ -151,17 +151,67 @@ for (const game of ['plot','admit','press']) {
     console.log('Verified Admit It reader rotation, synchronized reveals, and Master Thief standings.');
     continue;
   }
-  if (game==='press') await action(first,'submit','write',1,{reaction:0,word:1,replacement:'two words'},400);
-  const submissions = {
-    plot: index => ({replacements:[
-      index === 0 ? {choice:'custom',customWord:'flamingo'} : {choice:String(index)},
-      {choice:'0'},{choice:'1'}
-    ]}),
-    press: index => ({reaction:index,word:1,replacement:'turnip'})
-  };
+  if (game==='press') {
+    const [firstId] = drafts.map(item=>item.me.id);
+    const titles = new Set();
+    const music = await fetch(origin + '/assets/hail-to-the-chief.mp3',{method:'HEAD',signal:AbortSignal.timeout(6500)});
+    assert.ok(music.ok);
+    assert.match(music.headers.get('content-type'),/^audio\/mpeg/);
+    for (const [index,reader] of tokens.entries()) {
+      const round = index + 1;
+      const cabinet = tokens.filter(token=>token!==reader);
+      const opening = await state(reader);
+      const listener = await state(cabinet[0]);
+      assert.equal(opening.rounds,tokens.length);
+      assert.equal(opening.press.story.report.split('\n\n').length,3);
+      assert.equal(listener.press.story,undefined);
+      titles.add(opening.press.story.title);
+      await action(cabinet[0],'press-open','press-story',round,{},403);
+      await action(reader,'press-open','press-story',round);
+      const {reactions} = (await state(reader)).press;
+      assert.equal(reactions.length,4);
+      assert.ok(reactions.every(line=>line.targets.length===3));
+      const edits = tokens.map((_,i)=>({reaction:i,word:reactions[i].targets[0],replacement:'turnip'}));
+      await action(first,'submit','press-write',round,{...edits[0],replacement:'two words'},400);
+      await Promise.all(tokens.map((token,i)=>action(token,'submit','press-write',round,edits[i])));
+      const read = await state(reader);
+      assert.equal(read.entries.length,3);
+      assert.equal((await state(cabinet[0])).entries.length,0);
+      const entryIds = {[reader]:read.entries.find(entry=>entry.own).id};
+      await action(reader,'press-cabinet','press-read',round);
+      await Promise.all(cabinet.map(async token=>{
+        const ballot = await state(token);
+        assert.ok(ballot.entries.every(entry=>!('author' in entry)));
+        entryIds[token] = ballot.entries.find(entry=>entry.own).id;
+      }));
+      assert.equal((await state(reader)).entries.length,0);
+      await action(reader,'press-vote','press-vote',round,{choice:entryIds[cabinet[0]]},403);
+      await action(cabinet[0],'press-vote','press-vote',round,{choice:entryIds[cabinet[0]]},400);
+      const voteFor = token=>({choice:entryIds[token===first ? second : first]});
+      await Promise.all(cabinet.map(token=>action(token,'press-vote','press-vote',round,voteFor(token))));
+      assert.equal((await state(reader)).phase,'press-reader-vote');
+      await action(reader,'press-vote','press-reader-vote',round,voteFor(reader));
+      const results = await state(first);
+      assert.equal(results.phase,'result');
+      assert.equal(results.entries.find(entry=>entry.own).votes,2);
+      assert.ok(results.entries.every(entry=>entry.text.includes('turnip') && entry.author && entry.change?.length===2));
+      await Promise.all(tokens.map(token=>action(token,'press-ready','result',round)));
+    }
+    assert.equal(titles.size,tokens.length);
+    const final = await state(third);
+    assert.equal(final.phase,'final');
+    assert.equal(final.press.champion,firstId);
+    assert.deepEqual(final.players.map(player=>player.points),[6,3,0]);
+    console.log('Verified Not My President reader rotation, cabinet-first votes, scores, and the finale recording.');
+    continue;
+  }
+  const submission = index => ({replacements:[
+    index === 0 ? {choice:'custom',customWord:'flamingo'} : {choice:String(index)},
+    {choice:'0'},{choice:'1'}
+  ]});
   let story = drafts[0].story;
   for (let round=1; round<=rounds; round++) {
-    await Promise.all(tokens.map((token,index)=>action(token,'submit','write',round,submissions[game](index))));
+    await Promise.all(tokens.map((token,index)=>action(token,'submit','write',round,submission(index))));
     if (game==='plot') {
       const reader = tokens[(round-1)%tokens.length];
       const waiting = tokens.find(token=>token!==reader);
@@ -197,8 +247,6 @@ for (const game of ['plot','admit','press']) {
       assert.ok(result.entries.every(entry=>entry.changes.length===3));
       story = result.story;
     }
-    if (game==='press') assert.ok(result.entries.every(entry=>entry.text.includes('turnip')));
-    if (game !== 'plot') await action(second,'advance','result',round);
     if (round < rounds) {
       await action(first,'ready','result',round);
       await action(second,'ready','result',round);
