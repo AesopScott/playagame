@@ -115,7 +115,12 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   }
 
   function roster(s) {
-    return `<ul class="room-roster">${s.players.map(player => `<li>${safe(player.name)}</li>`).join('')}</ul>`;
+    return `<ul class="room-roster">${s.players.map(player => `<li>
+      <span>${safe(player.name)}${player.id === s.me.id ? ' (you)' : ''}</span>
+      ${player.id === s.masterId ? '<small class="helper">Game master</small>' : ''}
+      ${s.canManage && player.id !== s.me.id ? `<button class="button secondary" type="button"
+        data-control="remove-lobby-player" data-player="${safe(player.id)}" aria-label="Remove ${safe(player.name)}">Remove</button>` : ''}
+    </li>`).join('')}</ul>`;
   }
 
   function lobby(s) {
@@ -166,10 +171,9 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   function roomSettings(s) {
     if (!s.canManage || s.phase === 'final') return '';
     const players = s.players.filter(player => player.id !== s.me.id);
-    const removalHelp = s.phase === 'lobby' ? ''
-      : players.length < 3 ? '<p class="helper">With fewer than three players left, the room returns to the lobby for a new game.</p>'
+    const removalHelp = players.length < 3 ? '<p class="helper">With fewer than three players left, the room returns to the lobby for a new game.</p>'
       : s.phase === 'result' ? '' : '<p class="helper">The current round restarts. Scores from completed rounds are kept.</p>';
-    const removal = players.length ? `<details class="room-player-tools">
+    const removal = s.phase !== 'lobby' && players.length ? `<details class="room-player-tools">
       <summary>Remove a player</summary>
       <form class="stack" data-room-form="remove-player">
         <label class="field">Player<select name="player" required><option value="">Choose a player</option>
@@ -311,7 +315,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       ${choices.map(index => `<button type="button" class="word" data-control="pick-word"
           data-index="${index}" aria-pressed="${draft.word === index}">${safe(matches[index][0])}</button>`).join('')}
       </div></fieldset>${picked ? `<label class="field">Replace “${safe(picked[0])}” with
-        <input name="replacement" type="text" placeholder="One word" maxlength="35" required autocomplete="off">
+        <input name="replacement" type="text" placeholder="One word" maxlength="35" required autocomplete="off" aria-describedby="room-error">
       </label><p class="preview" data-word-preview>${mark(line,picked.index,picked[0].length)}</p>` : ''}`;
     editor.closest('form').querySelector('[type="submit"]').disabled = !picked || state.pressCabinet;
     if (picked) editor.querySelector('[name="replacement"]').focus();
@@ -395,6 +399,10 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     const winner = s.entries.find(entry => entry.id === s.result.winner);
     const title = s.phase === 'final' ? 'Final standings' : winner
       ? safe(winner.author) + (s.plotReadAloud ? ' wrote the funniest response' : ' wins the round') : 'No winner this round';
+    const winningResponse = s.plotReadAloud && winner ? `<div class="stack">
+      ${s.phase === 'final' ? `<p><strong>${safe(winner.author)}</strong> wrote the funniest response this round.</p>` : ''}
+      <p class="story-line plot-draft">${entryText(winner)}</p>
+    </div>` : '';
     const clue = s.result.culprit ? `<div class="role-note"><strong>Who actually did it?</strong> ${safe(s.result.culprit)}.<br>${safe(s.scene.reveal)}</div>` : '';
     const score = `<table class="scores"><caption>Scoreboard</caption><thead><tr><th scope="col">Player</th><th scope="col">${s.plotReadAloud ? 'Total points' : 'Comedy points'}</th>
       ${s.game === 'admit' ? '<th scope="col">Culprits found</th>' : ''}</tr></thead><tbody>
@@ -413,7 +421,6 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     const authorGuess = s.me.authorGuess;
     const myScore = s.players.find(player => player.id === s.me.id).points;
     const earned = roundPoints ? `<div class="role-note">
-      ${s.phase === 'final' && winner ? `<p><strong>${safe(winner.author)}</strong> wrote the funniest response this round.</p>` : ''}
       <p><strong>Your score · ${myScore} ${myScore === 1 ? 'point' : 'points'}</strong><br>
         This round · ${roundPoints.funniest} from funniest votes · ${roundPoints.guess} from your guess
         ${roundPoints.writeInBonus ? ' · ' + roundPoints.writeInBonus + ' write-in bonus' : ''}</p>
@@ -424,7 +431,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       ${s.me.roundReady ? '<p>Waiting for the other players…</p>' : actionButton(readyLabel,'ready')}
       <p class="helper" data-round-ready></p>
     </div>` : '';
-    return box(title, standings + earned + ready + clue + entries + score + save + again);
+    return box(title, winningResponse + standings + earned + ready + clue + entries + score + save + again);
   }
 
   function admitPlayers(s, action) {
@@ -491,7 +498,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       total: tallies[player.id].reduce((sum,count) => sum + count,0)
     })).sort((a,b) => b.score - a.score);
     const culpritTotal = tallies[culpritId].reduce((sum,count) => sum + count,0);
-    return box(safe(culprit) + ' is the culprit', `<div class="role-note stack">
+    return box(safe(culprit + ' ' + (s.admit.culpritReveal ?? 'is the culprit')), `<div class="role-note stack">
       <p>${culpritTotal} accusations across all three clues.</p>
       ${tied ? '<p>A draw among the tied players decided the culprit.</p>' : ''}
       <p><strong>Your score · ${questionPoints + culpritPoints} of 6 points</strong><br>
@@ -547,7 +554,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
           : box('Listen to the solutions',`<p>${safe(reader)} will read everyone’s solution aloud.</p>`);
       case 'press-vote':
       case 'press-reader-vote':
-        if (canRead && s.phase === 'press-vote') return box('The cabinet is voting',pressCount('voted'));
+        if (canRead && s.phase === 'press-vote' && !s.press.voteTogether) return box('The cabinet is voting',pressCount('voted'));
         if (!canRead && s.phase === 'press-reader-vote') return box(s.remote ? 'The round leader is voting' : 'The reader is voting',
           `<p>${safe(reader)} gets the last vote.</p>`);
         if (s.me.voted) return box('Vote locked',pressCount('voted'));
@@ -595,7 +602,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     if (pressProgress) {
       const label = pressProgress.dataset.pressCount;
       const count = {submitted:s.ready,voted:s.voted,ready:s.press.readyCount}[label];
-      const total = s.players.length - (label === 'voted' ? 1 : 0);
+      const total = s.players.length - (label === 'voted' && !s.press.voteTogether ? 1 : 0);
       pressProgress.textContent = count + ' of ' + total + ' ' + label;
     }
     const advance = root.querySelector('[data-min-ready]');
@@ -674,7 +681,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     const sharedReading = next.remote && ['read','admit-story','admit-clue-ready','press-story','press-read','press-reader-vote'].includes(next.phase);
     const key = JSON.stringify([next.code,next.phase,next.round,next.revision,next.me?.submitted,next.me?.voted,next.me?.roundReady,
       next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,next.press?.ready,
-      sharedReading,next.phase === 'lobby' && next.players]);
+      sharedReading,next.phase === 'lobby' && [next.masterId,next.players]]);
     if (displayed !== key) {
       displayed = key;
       draft = {reaction: null, word: null};
@@ -711,7 +718,8 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       const header = root.querySelector('.round-top');
       header.insertAdjacentHTML(header.classList.contains('plot-wait') ? 'beforebegin' : 'afterend','<div id="room-play-mode"></div>');
       if (next.removalNotice) header.insertAdjacentHTML('afterend',playerRemovalNotice(next.removalNotice));
-      root.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
+      const errorContainer = root.querySelector('#word-editor')?.closest('form') ?? root;
+      errorContainer.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
       displayedManagement = null;
       displayedMode = null;
       window.scrollTo(0,0);
@@ -931,7 +939,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       case 'press-vote':
       case 'press-ready':
         enablePressAudio();
-        act('action',actionData(button.dataset.control,{choice:button.dataset.choice}),button);
+        act('action',actionData(button.dataset.control,{choice:button.dataset.choice,voteTogether:button.dataset.control === 'press-cabinet'}),button);
         break;
       case 'press-sound':
         await enableRoomAudio();
@@ -951,17 +959,22 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
         await act('action', actionData('set-mode',{remote:!state.remote}),button);
         if (!button.isConnected) root.querySelector('[data-control="set-mode"]')?.focus();
         break;
+      case 'remove-lobby-player':
+        act('action',actionData('remove-player',{player:button.dataset.player}),button);
+        break;
       case 'ready':
         act('action',actionData('ready'),button);
         break;
       case 'pick-reaction':
         if (draft.reaction === index) break;
+        error('');
         draft = {reaction:index,word:null};
         root.querySelectorAll('[data-control="pick-reaction"]').forEach(option => option.setAttribute('aria-pressed',String(option === button)));
         pressEditor();
         break;
       case 'pick-word':
         if (draft.word !== index) {
+          error('');
           draft.word = index;
           pressEditor();
         } else root.querySelector('[name="replacement"]').focus();

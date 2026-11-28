@@ -1,6 +1,7 @@
 [
   {
     "title": "The Mayor’s Prize Pig",
+    "culpritReveal": "is the pig thief",
     "place": "County fair",
     "report": "The day came for the unveiling of the mayor’s prize pig at the county fair, and the whole town showed up to see this magnificent creature they had heard so much about. The barker yelled out the mayor’s name, and he approached the center of the ring with his covered pig as the crowd looked on with anticipation.\n\nFinally, the mayor pulled off the blanket covering his fine pig, only to reveal a beautiful pink pony in its place. The crowd erupted with laughter and pointed at the all-too-embarrassed mayor, who then ran off in tears to hide his shame.\n\nUpon entering his pet pig’s pen, he found three clues to what had happened.\n\nSomeone had left an empty Snickers wrapper inside the pen. There was also a smell of rotten feet. And lastly, a map of all the states was sitting on the railing, with checkmarks next to the ones someone seemed to have visited.",
     "traits": [
@@ -24,6 +25,7 @@
   },
   {
     "title": "The Great Bingo Ball Robbery",
+    "culpritReveal": "is the bingo ball thief",
     "place": "Community center",
     "report": "At 5:30 on Friday, Darlene counted all 75 bingo balls into the cage at the community center. It was the biggest bingo night of the year. First prize was a ham, and people had been saving their favorite seats since lunch.\n\nJust before six, Darlene stepped into the kitchen to help carry out the ham. When she got back, she spun the cage, reached in, and pulled out B-12. It felt warm. She looked down and realized someone had written B-12 on a hard-boiled egg.\n\nEvery ball in the cage had been replaced with a numbered egg. A man in the front row shouted “Bingo!” anyway. He said he’d been coming for six years and wasn’t about to let breakfast take this away from him.\n\nWhile the crowd argued over whether eggs counted, Darlene found a receipt under the caller’s table, a suspicious new label on the empty spare-ball box, and six tiny bottles tucked into her apron.",
     "traits": [
@@ -47,6 +49,7 @@
   },
   {
     "title": "The Dinosaur Who Never Called Home",
+    "culpritReveal": "hijacked the dinosaur tour",
     "place": "County museum",
     "report": "For six months, the county museum had been getting ready to unveil its restored T. rex. Clara, the museum director, had even hired the local radio announcer to record a proper audio tour. She tested it herself that morning. It opened with a roar, followed by a very serious explanation of how the dinosaur hunted.\n\nAt noon, Clara handed the first headset to a little boy. He listened for a few seconds, then asked why the dinosaur’s mother was mad at him.\n\nClara grabbed a headset. “You’ll notice his arms are unusually short,” said a voice she’d never heard before. “Apparently they’re still long enough to borrow my casserole dish and never bring it back.”\n\nSomeone had erased the official tour and replaced it with nine minutes of a mother airing her grievances about her dinosaur son. By the time Clara found the off switch, the gift shop had sold out of T. rex postcards. People were buying them to send to their mothers.\n\nIn the recording booth, Clara found a list of jingles, a marked-up cookbook, and a calendar that practically begged someone to call their mother.",
     "traits": [
@@ -70,6 +73,7 @@
   },
   {
     "title": "The Runaway Parade Goose",
+    "culpritReveal": "took Gerald the parade goose",
     "place": "Founders Day parade",
     "report": "Every year, the Founders Day parade opened with Gerald, a twelve-foot papier-mâché goose built around a golf cart. This year Marta had given him a fresh coat of paint, a blue bow tie, and a new sign that said PLEASE DO NOT HONK AT GERALD.\n\nAt nine, Marta parked Gerald behind the fire station and went inside to collect the parade marshals. When they came out, all that was left of the lead float was the bow tie, lying in the middle of the parking lot.\n\nThen Marta’s phone rang. It was the manager of the burger place down the street. “Is your goose supposed to be in our drive-through?”\n\nBy the time Marta arrived, Gerald was wedged under the clearance bar with his beak poking into the pickup window. Whoever had taken him was gone. The cashier said she’d heard someone under the left wing order a large fries for Gerald. She’d put them on his beak because she couldn’t find his hands.\n\nWhile the fire crew worked on getting Gerald unstuck, Marta climbed inside and found a roll of bubble wrap, handwritten directions, and a birdwatcher’s notebook.",
     "traits": [
@@ -93,6 +97,7 @@
   },
   {
     "title": "The Wedding Cake Getaway",
+    "culpritReveal": "rolled away with the wedding cake",
     "place": "Maple Hall",
     "report": "For Evelyn and Frank’s fiftieth anniversary, the bakery made a wedding cake so tall that the caterer had to take the top tier through the door sideways. At seven, Evelyn checked it one last time. It was sitting in the kitchen, complete with the little bride and groom she’d saved from her original wedding.\n\nHalf an hour later the caterer wheeled out the cake stand. On it sat a single grocery-store muffin with the bride and groom balanced on top. Frank cheered. He’d spent fifty years asking for less frosting.\n\nThe hall’s caretaker found the real cake in the coatroom. It was buckled into a borrowed baby stroller with a note asking everyone to whisper because the cake had finally gone down.\n\nThe caterer found a tiny tape measure by the empty stand, an index card in the stroller, and a small container of emergency frosting.",
     "traits": [
@@ -116,6 +121,7 @@
   },
   {
     "title": "The Choir Robe Ransom",
+    "culpritReveal": "held the choir robes for ransom",
     "place": "Community theater",
     "report": "At the spring concert rehearsal, Beverly counted twenty blue choir robes onto a rack backstage. The robes were brand-new, and she’d made everyone promise to remove their name badges before eating anything with mustard.\n\nWhen the choir returned from its break, the rack held twenty hotel bathrobes. Every robe had a little paper crown tucked into its pocket. The conductor tried one on, looked in a mirror, and asked whether the second half should be called An Evening at the Spa.\n\nThe blue robes turned up in the lobby on every single coat hook, arranged from shortest to tallest. One hook had a note asking for the return of three overdue bath towels before negotiations could begin.\n\nBeverly checked the changing room and found unusually tidy safety pins, a bucket of mints, and a note about folding towels.",
     "traits": [
@@ -139,6 +145,7 @@
   },
   {
     "title": "The Pancake Trophy Vanishes",
+    "culpritReveal": "stole the gold skillet",
     "place": "Volunteer firehouse",
     "report": "Nobody was quite sure how the firehouse pancake trophy had become more prestigious than the pancake competition itself. But every year the winner polished the little gold skillet until you could see your breakfast in it.\n\nWhen Gus won the final flip, he reached for the display case and found a hand mirror where the trophy belonged. Someone had taped a note to it that said, THE REAL WINNER WAS YOU ALL ALONG. Gus said he’d still prefer the skillet.\n\nThe trophy turned up at the pancake toppings table holding a single pat of butter, like a tiny royal throne. A crowd had formed around it, and someone took a picture for the town paper before Gus could claim it.\n\nThe volunteers found a special butter knife, a stopwatch, and a page of breakfast notes around the toppings table.",
     "traits": [
@@ -162,6 +169,7 @@
   },
   {
     "title": "The Silent Auction Won’t Shut Up",
+    "culpritReveal": "made the silent auction cabinet talk",
     "place": "Community arts hall",
     "report": "The centerpiece of the silent auction was a wooden cabinet built by a local carpenter. Nora arranged the bid sheet, set the opening price, and put a little card on the handle asking guests to open the door gently.\n\nThe first bidder did exactly that. A voice from inside said, “That offer is embarrassing.” The bidder added five dollars. The cabinet thought about it and replied, “For both of us, frankly.”\n\nSomeone had put a talking gadget in the cabinet and replaced the bid sheet with a list of demands. The new list included free refills, a seat away from the kitchen, and the right to refuse any home without good snacks.\n\nAfter unplugging the cabinet, Nora found a tiny instruction book, a bag of rejected snacks, and a cushion covered in test audio notes.",
     "traits": [
@@ -185,6 +193,7 @@
   },
   {
     "title": "The Fountain of Lost Socks",
+    "culpritReveal": "filled the library fountain with socks",
     "place": "Library plaza",
     "report": "The library’s new fountain was meant to be dignified. Kids had dropped pennies into it during the preview, and Howard put out a sign asking people to make only one wish at a time.\n\nWhen he turned it on for the dedication, the first thing to shoot out was an argyle sock. A tiny pink sock followed. Then something that looked like a wool tennis racket cover landed in the ribbon cutter’s lap.\n\nSomeone had fished out the wishes and filled the basin with single socks. By the time the ceremony ended, three people had claimed a match and one person said the fountain had done more for them than their washing machine ever had.\n\nUnder the bench, Howard found a laundry bag, a grocery list, and a tiny pair of knitting needles.",
     "traits": [
@@ -208,6 +217,7 @@
   },
   {
     "title": "The Great Pumpkin Autograph",
+    "culpritReveal": "turned Bernie’s pumpkin into a celebrity",
     "place": "Harvest festival",
     "report": "The pumpkin contest always ended with a photograph of the winning pumpkin and the person who grew it. This year Bernie had spent so long polishing his pumpkin that the judges could see their clipboards reflected in it.\n\nJust before the photograph, somebody rolled the pumpkin out of the tent. In its place stood a folding chair with a pumpkin-shaped headrest and a notice reading APPEARANCES BY APPOINTMENT ONLY.\n\nThe organizers finally found the pumpkin at the next booth, wearing reading glasses and signing autographs with a rubber stamp. Each autograph was simply a circle, but the line went all the way past the cider stand.\n\nBehind the booth Bernie found a glasses case, a roll of tiny tickets, and a book of signatures.",
     "traits": [
@@ -231,6 +241,7 @@
   },
   {
     "title": "The Overnight Cactus Hotel",
+    "culpritReveal": "checked the cacti into a hotel",
     "place": "Town greenhouse",
     "report": "The town greenhouse ran one overnight plant sale a year. Nora put the smallest cacti on a shelf by the register, where people could buy one without having to understand all the different kinds of cactus.\n\nAt opening time, the shelf was empty. In its place was a handwritten sign announcing that all the cacti had checked in and could be reached through the front desk from eight to eleven.\n\nThe staff found them in the storage room, one cactus to a flowerpot saucer. Each pot had a room key, a paper pillow, and a thin strip of paper marked DO NOT DISTURB. The smallest cactus had been upgraded because it had arrived early.\n\nBehind the makeshift reception desk they found a stack of room lists, a travel sewing kit, and a folded map of the best morning sunlight.",
     "traits": [
@@ -254,6 +265,7 @@
   },
   {
     "title": "The Missing Town Bell",
+    "culpritReveal": "stole the town bell",
     "place": "Town square",
     "report": "For a hundred years, the old town bell had rung at noon on the first Saturday of summer. The caretaker tested it at eleven and wrote down that it sounded exactly as it had last summer, which was widely considered the point.\n\nAt noon, the mayor pulled the rope. The crowd heard a polite little ding. Someone had carried off the bell and hung a hotel desk bell from the rope. A sign underneath said, RING FOR SERVICE.\n\nThe old bell turned up in the bakery, upside down and full of dinner rolls. The baker said it had been there when she arrived. People had been pretending to get room service by ringing the little bell and asking for a roll.\n\nThe caretaker checked the empty bell stand and found a polished spoon, a bundle of string, and a very long handwritten queue.",
     "traits": [

@@ -3,6 +3,7 @@
 .room-roster, .room-entries { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .room-roster { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
 .room-roster li, .room-result { padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-raised); overflow-wrap: anywhere; }
+.room-roster li { display:grid; align-content:start; gap:6px; }
 .room-result { display: grid; gap: 7px; }
 .room-management { margin-block: 0 18px; }
 .room-mode { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; margin-bottom:16px; }
