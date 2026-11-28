@@ -1,2 +1,4 @@
 [data-game="plot"] { --accent: #abe0bd; --accent-ink: #112a20; --accent-dark: #284339; }
 .art-plot { background-image: url("plot-art.webp"); background-position: center 50%; }
+[data-game="pitch"] { --accent: #f3b0bc; --accent-ink: #381322; --accent-dark: #4c2739; }
+.art-pitch { background-image: url("pitch-art.webp"); background-position: center 48%; }

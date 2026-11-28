@@ -1,6 +1,6 @@
 # PlayAGame.ai
 
-Game Night is the homepage for Lost the Plot, Admit It, Not My President, and Game of Gnomes. The three party games run in phone-only rooms. The first player becomes game master, plays alongside everyone else, and can pass control to another player. Game of Gnomes is a solo browser game and uses its existing browser save key.
+Game Night is the homepage for Lost the Plot, Admit It, Not My President, I’d Buy That!, and Game of Gnomes. The four party games run in phone-only rooms. The first player becomes game master, plays alongside everyone else, and can pass control to another player. Game of Gnomes is a solo browser game and uses its existing browser save key.
 
 The game master can choose Remote when creating a party room or switch modes in the lobby or during play. Remote puts each story and read-aloud response on every player’s screen. The round leader still controls when to move on.
 
@@ -11,6 +11,8 @@ In Admit It, each player takes one turn as reader, in join order. The reader ope
 In Not My President, each player leads one crisis in join order. Everyone picks one of four solutions and rewrites one of three marked words. If two answers match, the second player is asked to try a different word. The round leader taps Cabinet Input to open voting for everyone at once. Each vote earns the solution’s author one point. After the last round, everyone taps Hail to the Chief to reveal the winner and play the music. A draw settles a tie for first place.
 
 The finale uses the U.S. Army Ceremonial Band’s recording of “Hail to the Chief,” with the opening ruffles and flourishes trimmed. [U.S. Army Band Ceremonial Music Guide](https://usarmyband.com/ceremonial-music-guide)
+
+In I’d Buy That!, everyone pitches the same absurd product with their own set of audience, campaign, and slogan options. Each step has a write-in choice. In person, players rotate through the hotseat in join order and read every complete pitch aloud before opening voting. Remote play goes straight to the ballot once everyone submits. Everyone pitches and can vote for someone else’s pitch. Each vote received and each write-in used earns one point. Everyone taps to advance, and the highest total wins after the last product. A draw settles a tie for first place.
 
 Each browser keeps a local session. Opening a game reserves a link such as `playagame.ai/123⟧ and displays a QR code. Reloading preserves the reservation. A pending number is held for 15 minutes and can be renewed while the game page is open. Starting a multiplayer room holds its number until the room expires. The directory assigns codes from `100⟧ to `999⟧ and only recycles released or expired codes. A Game of Gnomes invite opens the solo game on the recipient’s device.
 

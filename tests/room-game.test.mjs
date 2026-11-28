@@ -355,6 +355,38 @@ test('Admit It gives all twelve players one reading turn and reveals final score
   assert.ok(final.players.slice(1).every(player=>player.points===36));
 });
 
+test('I’d Buy That! deals private choices to twelve players and rejects matching final pitches', () => {
+  const {room,token:first} = newRoom('ABCDE',{game:'pitch',rounds:1,name:'Host'},0);
+  const players = [first,...Array.from({length:11},(_,index)=>joinRoom(room,'Player ' + (index+1)))];
+  const act = (token,action,data={})=>roomAction(room,token,{action,phase:room.phase,round:room.number,...data},2);
+  const snapshot = token=>roomState(room,token,'https://playagame.ai',2);
+  act(first,'advance');
+  act(first,'pitch-open');
+  const snapshots = players.map(snapshot);
+  const hands = snapshots.map(({pitch})=>pitch.options);
+  assert.ok(snapshots.every(({pitch,scene})=>!Object.hasOwn(pitch,'hands') && scene === null));
+  assert.ok(snapshots.every(({pitch})=>pitch.product.title === snapshots[0].pitch.product.title));
+  for (let category=0;category<3;category++) {
+    const options = hands.map(hand=>hand[category]);
+    assert.ok(options.every(list=>new Set(list).size===4));
+    assert.equal(new Set(options.slice(0,4).flat()).size,16);
+    assert.equal(new Set(options.map(list=>JSON.stringify([...list].sort()))).size,12);
+    const counts = new Map();
+    for (const item of options.flat()) counts.set(item,(counts.get(item) ?? 0) + 1);
+    assert.ok([...counts.values()].every(count=>count===3));
+  }
+  const second = players[4];
+  const shared = hands[0].map((options,index)=>options.find(option=>hands[4][index].includes(option)));
+  const uniqueSlogan = hands[0][2].find(option=>!hands[4][2].includes(option));
+  const [firstAudience,firstCampaign] = shared.map((option,index)=>hands[0][index].indexOf(option));
+  const [audience,campaign] = shared.map((option,index)=>hands[4][index].indexOf(option));
+  act(first,'submit',{audience:firstAudience,campaign:firstCampaign,slogan:hands[0][2].indexOf(uniqueSlogan)});
+  assert.throws(()=>act(second,'submit',{audience,campaign,slogan:'custom',customSlogan:uniqueSlogan.toUpperCase()}),{status:409});
+  assert.equal(snapshot(second).me.submitted,false);
+  act(second,'submit',{audience,campaign,slogan:'custom',customSlogan:'This one is ours.'});
+  assert.equal(snapshot(second).me.submitted,true);
+});
+
 test('Lost the Plot submits three replacements and carries the winning passage forward', () => {
   const url = 'https://playagame.ai';
   const {room,token:first}=newRoom('ABCDE',{game:'plot',rounds:3,name:'Ames'},0);

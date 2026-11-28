@@ -8,7 +8,8 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   const definitions = {
     plot: ['Lost the Plot', 'Change three words, read the responses aloud, then vote for the funniest and guess who wrote it.'],
     admit: ['Admit It', 'Match three strange clues to people in the room, then predict who’ll get the most accusations.'],
-    press: ['Not My President', 'Read a ridiculous crisis, rewrite the president’s solution with one word, and vote for the funniest.']
+    press: ['Not My President', 'Read a ridiculous crisis, rewrite the president’s solution with one word, and vote for the funniest.'],
+    pitch: ['I’d Buy That!', 'Pick an audience, a campaign, and a slogan for a ridiculous product. Vote for the funniest pitch.']
   };
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const safe = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
@@ -35,6 +36,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   let chiefBuffer;
   let chiefSource;
   let plotProgress;
+  let pitchDraft;
   const admitCue = [147,185,165,131,196,208];
   const pressCue = [262,330,392,523];
 
@@ -48,7 +50,8 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     const fixedRounds = {
       plot: '<p class="helper">5 rounds per plot</p><input type="hidden" name="rounds" value="5">',
       admit: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">',
-      press: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
+      press: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">',
+      pitch: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
     };
     const rounds = fixedRounds[dataGame] ?? '<label class="field">Rounds<select name="rounds"><option>1</option><option>3</option><option selected>6</option></select></label>';
     return `<div class="setup-grid">
@@ -134,7 +137,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
 
   function management(s) {
     if (s.phase === 'final' || (s.phase === 'read' && !s.reading.active)) return '';
-    if ((s.admitGroupVote || s.pressCabinet) && !['lobby','result'].includes(s.phase)) return '';
+    if ((s.admitGroupVote || s.pressCabinet || s.pitch) && !['lobby','result'].includes(s.phase)) return '';
     if (!s.canManage) {
       const master = s.players.find(player => player.id === s.masterId);
       return `<p class="helper">Game master · <strong>${safe(master.name)}</strong></p>`;
@@ -149,7 +152,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       lobby: actionButton('Start game →','advance',s.players.length < 3 ? 'disabled' : ''),
       write: s.plotReadAloud ? '' : actionButton('Open voting early','advance','data-min-ready'),
       vote: s.game === 'plot' ? '' : actionButton('Reveal votes early','advance'),
-      result: s.plotReadAloud || s.admitGroupVote || s.pressCabinet ? '' : actionButton(nextLabel,'advance')
+      result: s.plotReadAloud || s.admitGroupVote || s.pressCabinet || s.pitch ? '' : actionButton(nextLabel,'advance')
     };
     const targets = s.players.filter(player => player.id !== s.me.id);
     const transfer = targets.length ? `<details class="master-transfer">
@@ -586,6 +589,100 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     }
   }
 
+  const pitchLabels = ['Audience','Campaign','Slogan'];
+  const pitchQuestions = ['Who are you selling it to?','How will you promote it?','What’s your slogan?'];
+  const pitchCount = label => `<p class="helper" data-pitch-count="${label}"></p>`;
+
+  function pitchParts(parts) {
+    return `<dl class="pitch-parts">${parts.map((part,index) => `<div><dt>${pitchLabels[index]}</dt>
+      <dd>${safe(part)}</dd></div>`).join('')}</dl>`;
+  }
+
+  function productBrief({title,report}, full = false) {
+    const story = report.split('\n\n').map(paragraph => `<p>${safe(paragraph)}</p>`).join('');
+    return `<section class="panel stack pitch-brief"><p class="eyebrow">Product brief</p><h2>${safe(title)}</h2>
+      ${full ? story : `<details><summary>Read the brief</summary><div class="stack">${story}</div></details>`}</section>`;
+  }
+
+  function pitchBuilder(s) {
+    const {step,choices,writeIns} = pitchDraft;
+    const last = step === pitchLabels.length - 1;
+    const custom = choices[step] === 'custom';
+    const options = s.pitch.options[step];
+    const label = pitchLabels[step].toLowerCase();
+    return `<section class="panel stack" data-pitch-builder>
+      <h2 tabindex="-1">${pitchLabels[step]} <small>${step + 1} of ${pitchLabels.length}</small></h2>
+      ${step ? pitchParts(choices.slice(0,step).map((choice,index) => choice === 'custom'
+        ? writeIns[index] : s.pitch.options[index][Number(choice)])) : ''}
+      <form class="stack" data-room-form="pitch-step"><fieldset>
+        <legend>${pitchQuestions[step]}</legend><div class="choice-list">
+        ${options.map((choice,index) => `<label class="choice"><input type="radio" name="pitchChoice" value="${index}" required ${choices[step] === String(index) ? 'checked' : ''}>
+          <span>${safe(choice)}</span></label>`).join('')}
+        <label class="choice"><input type="radio" name="pitchChoice" value="custom" required ${custom ? 'checked' : ''}>
+          <span>Write my own ${label} <small class="helper">· +1 point</small></span></label>
+      </div></fieldset>
+      <label class="field" data-pitch-custom ${custom ? '' : 'hidden'}>Your ${label}
+        <input name="pitchWriteIn" maxlength="120" value="${safe(writeIns[step])}" ${custom ? 'required' : 'disabled'}></label>
+      <div class="row">${step ? '<button class="button secondary" type="button" data-control="pitch-back">Back</button>' : ''}
+        <button class="button" type="submit">${last ? 'Submit pitch' : 'Next'}</button></div></form>
+    </section>`;
+  }
+
+  function changePitchStep(step) {
+    error('');
+    pitchDraft.step = step;
+    root.querySelector('[data-pitch-builder]').outerHTML = pitchBuilder(state);
+    root.querySelector('[data-pitch-builder] h2').focus();
+  }
+
+  function pitchScreen(s) {
+    const {product,reader,canRead,ready,champion,finalTie} = s.pitch;
+    const brief = product ? productBrief(product,s.phase === 'pitch-brief' || (s.remote && s.phase === 'pitch-write' && !s.me.submitted)) : '';
+    switch (s.phase) {
+      case 'pitch-brief':
+        if (!canRead) return box('Listen to the product brief',`<p>${safe(reader)} is in the hotseat and will read the brief.</p>`);
+        return brief + `<div class="stack"><p>You’re in the hotseat. Read the brief to the group.</p>${actionButton('Build your pitch','pitch-open')}</div>`;
+      case 'pitch-write':
+        return brief + (s.me.submitted ? box('Pitch submitted',pitchCount('submitted')) : pitchBuilder(s));
+      case 'pitch-read':
+      case 'pitch-vote': {
+        const voting = s.phase === 'pitch-vote';
+        if (!voting && !canRead) return brief + box('Listen to the pitches',`<p>${safe(reader)} will read every ad plan aloud.</p>`);
+        if (voting && s.me.voted) return brief + box('Vote locked',pitchCount('voted'));
+        const cards = `<ol class="room-entries">${s.entries.map(({id,letter,text,own}) => `<li class="room-result">
+          <strong>Pitch ${letter}${voting && own ? ' · Yours' : ''}</strong>${pitchParts(text.split('\n'))}
+          ${voting && !own ? actionButton('Funniest','pitch-vote',`data-choice="${safe(id)}" aria-label="Funniest, pitch ${letter}"`) : ''}
+        </li>`).join('')}</ol>`;
+        const title = voting ? 'Which pitch is funniest?' : 'Read every ad plan aloud';
+        const hotseat = '<p>You’re in the hotseat. Read every plan, including yours, then open voting.</p>';
+        return brief + box(title,voting ? cards : hotseat + cards + actionButton('Open voting','pitch-ballot'));
+      }
+      case 'result': {
+        const entries = [...s.entries].sort((a,b) => b.votes - a.votes);
+        const highest = entries[0].votes;
+        const award = entries[1].votes === highest ? 'Tied for funniest' : 'Funniest pitch';
+        const own = entries.find(entry => entry.own);
+        const points = own.votes + own.customEntries;
+        const next = s.round === s.rounds ? 'Final scores' : 'Next product';
+        return brief + box('Pitch results', `<p>You earned <strong>${points}</strong> ${points === 1 ? 'point' : 'points'}.</p>
+          <ol class="room-entries">${entries.map(({author,text,votes,customEntries}) => `<li class="room-result">
+            ${votes === highest ? `<p class="eyebrow">${award}</p>` : ''}
+            <div class="entry-meta"><strong>${safe(author)}</strong><span>${votes + customEntries} ${votes + customEntries === 1 ? 'point' : 'points'}</span></div>
+            <p class="helper">${votes} ${votes === 1 ? 'vote' : 'votes'} · ${customEntries} ${customEntries === 1 ? 'write-in' : 'write-ins'}</p>
+            ${pitchParts(text.split('\n'))}</li>`).join('')}</ol>
+          ${ready ? '<p>Waiting for the other players…</p>' : actionButton(next,'pitch-ready')}${pitchCount('ready')}`);
+      }
+      case 'final': {
+        const players = [...s.players].sort((a,b) => b.points - a.points || Number(b.id === champion) - Number(a.id === champion));
+        return box(safe(players[0].name) + ' wins ' + safe(s.title), `<p>${players[0].points} points in ${s.rounds} rounds.</p>
+          ${finalTie ? '<p>A draw settled first place.</p>' : ''}
+          <ol class="room-entries">${players.map(({name,points}) => `<li class="room-result entry-meta">
+            <strong>${safe(name)}</strong><span>${points} ${points === 1 ? 'point' : 'points'}</span></li>`).join('')}</ol>
+          ${dataGame in definitions ? actionButton('Create a new room','new-room') : ''}`);
+      }
+    }
+  }
+
   function updateProgress(s) {
     const clock = root.querySelector('[data-clock]');
     if (clock && s.timeLeft !== null) clock.textContent = Math.floor(s.timeLeft/60) + ':' + String(s.timeLeft%60).padStart(2,'0');
@@ -604,6 +701,12 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       const count = {submitted:s.ready,voted:s.voted,ready:s.press.readyCount}[label];
       const total = s.players.length - (label === 'voted' && !s.press.voteTogether ? 1 : 0);
       pressProgress.textContent = count + ' of ' + total + ' ' + label;
+    }
+    const pitchProgress = root.querySelector('[data-pitch-count]');
+    if (pitchProgress) {
+      const label = pitchProgress.dataset.pitchCount;
+      const count = {submitted:s.ready,voted:s.voted,ready:s.pitch.readyCount}[label];
+      pitchProgress.textContent = count + ' of ' + s.players.length + ' ' + label;
     }
     const advance = root.querySelector('[data-min-ready]');
     if (advance) advance.disabled = s.ready < 2 || pending;
@@ -678,14 +781,15 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     state = next;
     document.body.dataset.game = next.game;
     // Changing modes only replaces screens whose content changes, preserving unfinished drafts.
-    const sharedReading = next.remote && ['read','admit-story','admit-clue-ready','press-story','press-read','press-reader-vote'].includes(next.phase);
+    const sharedReading = next.remote && ['read','admit-story','admit-clue-ready','press-story','press-read','press-reader-vote','pitch-brief','pitch-read'].includes(next.phase);
     const key = JSON.stringify([next.code,next.phase,next.round,next.revision,next.me?.submitted,next.me?.voted,next.me?.roundReady,
       next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,next.press?.ready,
-      sharedReading,next.phase === 'lobby' && [next.masterId,next.players]]);
+      next.pitch?.ready,sharedReading,next.phase === 'lobby' && [next.masterId,next.players]]);
     if (displayed !== key) {
       displayed = key;
       draft = {reaction: null, word: null};
       plotProgress = {step:-1,answers:[]};
+      pitchDraft = {step:0,choices:[],writeIns:[]};
       if (next.phase === 'lobby') {
         root.innerHTML = lobby(next);
         showInvite(root.querySelector('[data-live-invite]'),next.joinUrl,next.title + ' room');
@@ -697,6 +801,10 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       else if (next.pressCabinet) {
         const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
         root.innerHTML = `${heading(label,next.title)}<div class="room-stage">${pressScreen(next)}</div>`;
+      }
+      else if (next.pitch) {
+        const label = next.phase === 'final' ? 'Final standings' : 'Round ' + next.round + ' of ' + next.rounds;
+        root.innerHTML = `${heading(label,next.title)}<div class="room-stage stack">${pitchScreen(next)}</div>`;
       }
       else if (next.phase === 'read' && !next.reading.active && !next.remote) {
         root.innerHTML = '<header class="round-top plot-wait"><h1>LOST THE PLOT</h1></header>';
@@ -713,7 +821,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
           <div class="round-grid">${left}${right}</div>`;
       }
       const controls = '<div class="room-management" id="room-management"></div>';
-      if (next.plotReadAloud || ((next.admitGroupVote || next.pressCabinet) && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
+      if (next.plotReadAloud || next.pitch || ((next.admitGroupVote || next.pressCabinet) && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
       else root.querySelector('.round-top').insertAdjacentHTML('afterend',controls);
       const header = root.querySelector('.round-top');
       header.insertAdjacentHTML(header.classList.contains('plot-wait') ? 'beforebegin' : 'afterend','<div id="room-play-mode"></div>');
@@ -880,6 +988,18 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       case 'remove-player': act('action', actionData('remove-player', values), button); break;
       case 'vote': act('action', actionData('vote', values), button); break;
       case 'plot-step': choosePlotWord(values,button); break;
+      case 'pitch-step': {
+        const {step,choices,writeIns} = pitchDraft;
+        choices[step] = values.pitchChoice;
+        if (values.pitchChoice === 'custom') writeIns[step] = values.pitchWriteIn;
+        if (step < pitchLabels.length - 1) changePitchStep(step + 1);
+        else {
+          const [audience,campaign,slogan] = choices.map(choice => choice === 'custom' ? choice : Number(choice));
+          const [customAudience,customCampaign,customSlogan] = writeIns;
+          act('action',actionData('submit',{audience,campaign,slogan,customAudience,customCampaign,customSlogan}),button);
+        }
+        break;
+      }
       case 'submit':
         if (state.pressCabinet) enablePressAudio();
         act('action', actionData('submit', state.game === 'press' ? {...values,...draft} : values), button);
@@ -944,6 +1064,15 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       case 'press-sound':
         await enableRoomAudio();
         playCue(pressCue);
+        break;
+      case 'pitch-back':
+        changePitchStep(pitchDraft.step - 1);
+        break;
+      case 'pitch-open':
+      case 'pitch-ballot':
+      case 'pitch-vote':
+      case 'pitch-ready':
+        act('action',actionData(button.dataset.control,{choice:button.dataset.choice}),button);
         break;
       case 'press-music':
         if (chiefSource) chiefSource.stop();
@@ -1012,6 +1141,17 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
 
   root.addEventListener('input', event => {
     const form = event.target.form;
+    if (form?.dataset.roomForm === 'pitch-step') {
+      pitchDraft.choices[pitchDraft.step] = form.elements.pitchChoice.value;
+      const field = form.elements.pitchWriteIn;
+      const custom = form.elements.pitchChoice.value === 'custom';
+      field.closest('label').hidden = !custom;
+      field.required = custom;
+      field.disabled = !custom;
+      pitchDraft.writeIns[pitchDraft.step] = field.value;
+      error('');
+      return;
+    }
     if (form?.hasAttribute('data-plot-choices')) {
       const draft = state.me.plotDraft;
       const choice = form.elements.choice.value;
