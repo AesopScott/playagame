@@ -1,0 +1,282 @@
+{
+  "admit": [
+    {
+      "title": "The Duck with Demands",
+      "place": "Town Hall fountain",
+      "report": "The brass duck is missing from the fountain. In its place is a ransom note demanding 400 tiny swimming lessons.",
+      "fields": [
+        [
+          "After-hours pass",
+          "Fountain Crew",
+          "Plant Crew",
+          "Lighting Crew",
+          "Parade Crew"
+        ],
+        [
+          "Gloves issued",
+          "green felt",
+          "white cotton",
+          "gray wool",
+          "black rubber"
+        ]
+      ],
+      "clues": [
+        [
+          "Gate scan",
+          "The gate recorded a Fountain Crew pass during the six minutes the duck went missing."
+        ],
+        [
+          "Fresh clue",
+          "Green felt fibers were trapped in the latch that holds the duck to its plinth. Every player was issued one pair of gloves."
+        ]
+      ],
+      "prompt": "What did the culprit do with a very heavy duck, and why?",
+      "reveal": "The duck was teaching a private swimming lesson in the lost-and-found bathtub."
+    },
+    {
+      "title": "The Mayor’s Patented Pause",
+      "place": "Belltower recording booth",
+      "report": "The city’s official minute of silence has been replaced by 60 seconds of someone chewing a single extremely loud cracker.",
+      "fields": [
+        [
+          "Session slot",
+          "6:15 p.m.",
+          "5:45 p.m.",
+          "6:00 p.m.",
+          "6:30 p.m."
+        ],
+        [
+          "Mic cover",
+          "star print",
+          "stripes",
+          "plain gray",
+          "polka dots"
+        ]
+      ],
+      "clues": [
+        [
+          "File history",
+          "The only overwrite took place at 6:15 p.m. The booth logged everyone’s assigned slot."
+        ],
+        [
+          "Booth photo",
+          "The snack-sized security camera caught a star-print cover on the active microphone. Each player brought their own."
+        ]
+      ],
+      "prompt": "Why would anyone think the city needed that recording?",
+      "reveal": "The file was labeled “Silence, but with texture.”"
+    },
+    {
+      "title": "The Library’s Loudest Book",
+      "place": "Municipal library",
+      "report": "Someone swapped the encyclopedia with a hollow replica that whispers “wrong floor” every time it is opened.",
+      "fields": [
+        [
+          "Cart lane",
+          "East Annex",
+          "North Stack",
+          "Archives",
+          "Main Hall"
+        ],
+        [
+          "Tape used",
+          "silver stars",
+          "blue grid",
+          "red dots",
+          "plain white"
+        ]
+      ],
+      "clues": [
+        [
+          "Shelf sensor",
+          "The swap came through East Annex. Each person had one assigned cart lane."
+        ],
+        [
+          "Loose battery",
+          "Silver-star tape secured the battery inside the replica. The workbench register shows which tape everyone used."
+        ]
+      ],
+      "prompt": "Give the swap a motive worthy of a very quiet building.",
+      "reveal": "The book had been programmed to say “wrong floor” on all six floors."
+    },
+    {
+      "title": "The Case of the Tiny Ribbon",
+      "place": "County fair tent",
+      "report": "The winner of the giant pumpkin contest is a cherry tomato wearing a sash. Someone secretly changed the judging scale.",
+      "fields": [
+        [
+          "Terminal access",
+          "Produce Desk",
+          "Ticket Desk",
+          "Lighting Desk",
+          "Orchard Desk"
+        ],
+        [
+          "Marker ink",
+          "violet",
+          "green",
+          "blue",
+          "brown"
+        ]
+      ],
+      "clues": [
+        [
+          "Edit log",
+          "The weight conversion came from the Produce Desk. Assignment badges show where everyone worked."
+        ],
+        [
+          "Entry card",
+          "The edit was signed in violet ink, which was still wet on the entry card. Everyone used their own marker."
+        ]
+      ],
+      "prompt": "How did a tomato get away with it?",
+      "reveal": "The new scale measured weight in “pounds, emotionally.”"
+    },
+    {
+      "title": "The Great Carpet Resignation",
+      "place": "Hotel lobby",
+      "report": "The red carpet vanished at the gala. At the entrance, a welcome mat is now doing triple shifts.",
+      "fields": [
+        [
+          "Service route",
+          "Linen Lift",
+          "Kitchen Lift",
+          "Stair A",
+          "Stair B"
+        ],
+        [
+          "Cart tag",
+          "lilac",
+          "peach",
+          "mint",
+          "yellow"
+        ]
+      ],
+      "clues": [
+        [
+          "Elevator log",
+          "The carpet went through the Linen Lift. Each crew member had one permitted route."
+        ],
+        [
+          "Loading photo",
+          "The cart carrying the carpet had a lilac tag. Each person had their own tagged cart."
+        ]
+      ],
+      "prompt": "Where did the carpet go, and who was it trying to impress?",
+      "reveal": "The carpet was found at a laundromat accepting compliments one quarter at a time."
+    },
+    {
+      "title": "The Award for Standing Still",
+      "place": "Museum sculpture garden",
+      "report": "Someone replaced a marble statue with a folding chair. The plaque thanks the chair for 83 years of sitting.",
+      "fields": [
+        [
+          "Gate clearance",
+          "Ornamental Gate",
+          "West Entrance",
+          "Staff Ramp",
+          "Service Door"
+        ],
+        [
+          "Work order stamp",
+          "crescent",
+          "circle",
+          "square",
+          "triangle"
+        ]
+      ],
+      "clues": [
+        [
+          "Gate counter",
+          "The only object heavy enough to be the statue left through the Ornamental Gate. Clearance was assigned by name."
+        ],
+        [
+          "Paper trail",
+          "A crescent stamp authenticated the removal order. Everyone received a stamp at sign-in."
+        ]
+      ],
+      "prompt": "Why did the culprit think a folding chair was qualified?",
+      "reveal": "The chair’s acceptance speech was an awkward squeak followed by thunderous applause."
+    }
+  ],
+  "press": [
+    {
+      "country": "Republic of Ostra",
+      "president": "President Iona Pindle",
+      "place": "Straits of Glimm",
+      "title": "The moon has filed a noise complaint",
+      "report": "Astronomers in Glimm received a certified letter from the moon. It wants the tides to keep it down after nine.",
+      "reactions": [
+        "We will send our quietest diplomat to negotiate with the moon.",
+        "I am moving the ocean to a more suitable location.",
+        "Our government respects the moon’s right to a reasonable bedtime.",
+        "I have instructed the tides to use their indoor voices."
+      ]
+    },
+    {
+      "country": "Commonwealth of Brindlebay",
+      "president": "President Miro Vale",
+      "place": "North Nindle",
+      "title": "A goose has won the harbor election",
+      "report": "The winning candidate campaigned on bread, pond access, and absolutely no questions from reporters.",
+      "reactions": [
+        "I congratulate the goose on a peaceful transfer of breadcrumbs.",
+        "We will invite the mayor to our annual diplomatic breakfast.",
+        "The harbor has made its decision and we will respect the honk.",
+        "I have appointed a special envoy to protect the ceremonial sandwich."
+      ]
+    },
+    {
+      "country": "Republic of Bellroot",
+      "president": "President Nera Quill",
+      "place": "Marrow Archipelago",
+      "title": "An island has misplaced Tuesday",
+      "report": "Calendars on one island skip from Monday to Wednesday. A bakery is demanding its missing half-price muffin day back.",
+      "reactions": [
+        "I will lend the island one of our spare Tuesdays.",
+        "We have formed a committee to investigate the suspicious calendar.",
+        "I ask every citizen to subtract one day from their expectations.",
+        "We do not negotiate with calendars that abandon their obligations."
+      ]
+    },
+    {
+      "country": "Federation of Sablegrove",
+      "president": "President Tavi Birch",
+      "place": "Falls of Periworth",
+      "title": "A waterfall is flowing uphill out of spite",
+      "report": "The tourist board says the waterfall is responding to a one-star review that called its performance predictable.",
+      "reactions": [
+        "I am ordering an independent review of local gravity.",
+        "We urge the waterfall to express its concerns in writing.",
+        "I will visit the site once the water has calmed down.",
+        "We respect the river’s right to explore a different career."
+      ]
+    },
+    {
+      "country": "Republic of Hollow Fen",
+      "president": "President Kessa Lom",
+      "place": "Plumwick",
+      "title": "A vending machine has issued a passport",
+      "report": "A commuter tried to buy ginger soda and received a green passport stamped “valid for snacks only.”",
+      "reactions": [
+        "We are in contact with the vending machine and its legal team.",
+        "I have authorized a temporary visa for the ginger soda.",
+        "All travelers should present their snacks at the border.",
+        "This administration will defend the right to an affordable passport."
+      ]
+    },
+    {
+      "country": "Union of Pebblemere",
+      "president": "President Olin Thatch",
+      "place": "Upper Fallowlands",
+      "title": "A mountain has requested a transfer",
+      "report": "Mount Dimple sent local officials a moving notice. It says it would prefer a warmer climate and a shorter commute.",
+      "reactions": [
+        "I wish the mountain every success in its future endeavors.",
+        "We are arranging a moving truck of unusual capacity.",
+        "I will ask the mountain to reconsider its relationship with the valley.",
+        "Our top priority is to keep the summit fully staffed."
+      ]
+    }
+  ]
+}

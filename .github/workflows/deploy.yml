@@ -1,25 +1,43 @@
 name: Deploy to Cloudflare Pages
-
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
-
+permissions:
+  contents: read
 concurrency:
-  group: deploy-cloudflare-pages-${{ github.ref_name }}
-  cancel-in-progress: true
-
+  group: deploy-cloudflare-pages-production
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+      - name: Download release source at the exact commit
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" -o "$RUNNER_TEMP/playagame-source.tgz"
+          tar -xzf "$RUNNER_TEMP/playagame-source.tgz" --strip-components=1
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy . --project-name playagame-ai --branch main
+          node-version: '24'
+          cache: npm
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Test and build
+        run: |
+          npm test
+          npm run build
+      - name: Deploy multiplayer room Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy -c wrangler.rooms.jsonc
+      - name: Deploy Game Night to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler pages deploy dist --project-name playagame-ai --branch main --commit-hash "$GITHUB_SHA"
+      - name: Verify four games and multiplayer on production
+        run: npm run smoke -- https://playagame.ai

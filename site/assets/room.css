@@ -1,0 +1,18 @@
+
+.join-panel { max-width: 540px; }
+.room-code { color: var(--accent); font-size: clamp(2.6rem, 9vw, 5.25rem); line-height: 1; font-weight: 850; letter-spacing: .1em; }
+.room-roster, .room-entries { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.room-roster { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+.room-roster li, .room-result { padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-raised); overflow-wrap: anywhere; }
+.room-result { display: grid; gap: 7px; }
+.room-management { margin-block: 0 18px; }
+.master-tools { padding-block: 12px; }
+.master-tools > summary, .master-transfer > summary { cursor: pointer; padding-block: 5px; font-weight: 750; }
+.master-tools > .stack, .master-transfer > form { margin-top: 10px; }
+.room-count { font-size: clamp(1.3rem, 3vw, 2.05rem); font-weight: 800; }
+.room-clock { display: block; color: var(--accent); font-size: clamp(1.7rem, 6vw, 4.1rem); line-height: 1; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.room-words { display: flex; gap: 6px; flex-wrap: wrap; }
+.room-words .word { margin: 0; }
+.room-error { position: sticky; bottom: 8px; padding: 12px; margin-top: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
+.story-line, .room-result .ballot-line { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+[data-game="plot"] [name="text"] { min-height: 230px; }

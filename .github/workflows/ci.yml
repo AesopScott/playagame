@@ -1,0 +1,33 @@
+name: Check PlayAGame
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download source at the exact commit
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" -o "$RUNNER_TEMP/playagame-source.tgz"
+          tar -xzf "$RUNNER_TEMP/playagame-source.tgz" --strip-components=1
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Test and build
+        run: |
+          npm test
+          npm run build
+      - name: Smoke test local Pages and room Worker
+        run: |
+          npx --no-install wrangler pages dev -c wrangler.jsonc -c wrangler.rooms.jsonc --port 8788 > /tmp/playagame-wrangler.log 2>&1 &
+          runner=$!
+          trap 'kill "$runner" 2>/dev/null || true' EXIT
+          npm run smoke -- http://localhost:8788 || { cat /tmp/playagame-wrangler.log; exit 1; }
