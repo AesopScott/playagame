@@ -14,6 +14,10 @@
       {
         "name": "ROOMS",
         "class_name": "PartyRoom"
+      },
+      {
+        "name": "INVITES",
+        "class_name": "InviteDirectory"
       }
     ]
   },
@@ -22,6 +26,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "PartyRoom"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "InviteDirectory"
       ]
     }
   ]

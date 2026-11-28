@@ -1,0 +1,11 @@
+.invite-content { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
+.invite-content canvas { flex:none; width:132px; height:132px; max-width:100%; image-rendering:pixelated; border-radius:6px; }
+.invite-actions { display:grid; justify-items:start; gap:8px; min-width:0; }
+.invite-link { font-weight:800; overflow-wrap:anywhere; }
+.invite-feedback { font-size:.9rem; }
+.invite-feedback:empty { display:none; }
+.setup-invite { margin-top:16px; }
+.gnomes-invite { margin:12px 0; text-align:left; }
+.gnomes-invite summary { cursor:pointer; }
+.gnomes-invite .invite-content { margin-top:10px; }
+.gnomes-invite button { min-height:40px; padding:6px 13px; cursor:pointer; border-radius:8px; }

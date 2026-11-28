@@ -2,6 +2,10 @@
 
 Game Night is the homepage for Lost the Plot, Admit It, Not My President, and Game of Gnomes. The three party games run in phone-only rooms. The first player becomes game master, plays alongside everyone else, and can pass control to another player. Game of Gnomes is a solo browser game and uses its existing browser save key.
 
+In Lost the Plot, each player gets a different secret objective and changes three words in a prepared response. The reader rotates through the players in join order and reads the anonymous responses aloud. Each funniest vote earns the author a point, and each correct author guess earns the voter a point. The funniest response carries the story forward and earns its author one bonus point per manually entered word. The next round starts when everyone taps Ready. Most points after five rounds wins, with sudden death for a tie.
+
+Each browser keeps a local session. Opening a game reserves a link such as `playagame.ai/123⟧ and displays a QR code. Reloading preserves the reservation. A pending number is held for 15 minutes and can be renewed while the game page is open. Starting a multiplayer room holds its number until the room expires. The directory assigns codes from `100⟧ to `999⟧ and only recycles released or expired codes. A Game of Gnomes invite opens the solo game on the recipient’s device.
+
 ## Build and verify
 
 1. Run `npm ci`.

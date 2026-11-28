@@ -7,6 +7,8 @@ const out = join(root, 'dist');
 const legacy = join(out, 'games', 'game-of-gnomes');
 await mkdir(legacy, { recursive: true });
 await cp(join(root, 'site'), out, { recursive: true });
+await copyFile(join(root, 'node_modules', 'uqr', 'dist', 'index.mjs'), join(out, 'assets', 'uqr.mjs'));
+await copyFile(join(root, 'node_modules', 'uqr', 'LICENSE'), join(out, 'assets', 'uqr.LICENSE.txt'));
 
 const gnomeFiles = (await readdir(root, { withFileTypes: true }))
   .filter(item => item.isFile() && /\.(?:html|js|css)$/.test(item.name))
@@ -15,7 +17,11 @@ await Promise.all(gnomeFiles.map(name => copyFile(join(root, name), join(legacy,
 
 const gnomeHome = join(legacy, 'index.html');
 const home = await readFile(gnomeHome, 'utf8');
-await writeFile(gnomeHome, home.replace('<nav class="top-nav" aria-label="Primary">', '<nav class="top-nav" aria-label="Primary"><a class="nav-btn" href="../../">← All games</a>'));
+await writeFile(gnomeHome, home
+  .replace('<nav class="top-nav" aria-label="Primary">', '<nav class="top-nav" aria-label="Primary"><a class="nav-btn" href="../../">← All games</a>')
+  .replace('</head>', '  <link rel="stylesheet" href="../../assets/invite.css">\n</head>')
+  .replace('<div class="global-summary"', '<details open class="gnomes-invite" data-gnomes-invite><summary>Share Game of Gnomes</summary><div data-invite aria-live="polite">Preparing your invite…</div></details>\n      <div class="global-summary"')
+  .replace('</body>', '  <script type="module" src="../../assets/gnomes-invite.mjs"></script>\n</body>'));
 
 const redirects = gnomeFiles.filter(name => name !== 'index.html').flatMap(name => {
   const target = '/games/game-of-gnomes/' + name.replace(/\.html$/, '');
