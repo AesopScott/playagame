@@ -164,14 +164,37 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     </details>`;
   }
 
-  function playMode(s) {
+  function roomSettings(s) {
     if (!s.canManage || s.phase === 'final') return '';
+    const players = s.players.filter(player => player.id !== s.me.id);
+    const removalHelp = s.phase === 'lobby' ? ''
+      : players.length < 3 ? '<p class="helper">With fewer than three players left, the room returns to the lobby for a new game.</p>'
+      : s.phase === 'result' ? '' : '<p class="helper">The current round restarts. Scores from completed rounds are kept.</p>';
+    const removal = players.length ? `<details class="room-player-tools">
+      <summary>Remove a player</summary>
+      <form class="stack" data-room-form="remove-player">
+        <label class="field">Player<select name="player" required><option value="">Choose a player</option>
+          ${players.map(player=>`<option value="${safe(player.id)}">${safe(player.name)}</option>`).join('')}
+        </select></label>
+        ${removalHelp}<button class="button secondary" type="submit">Remove player</button>
+      </form>
+    </details>` : '';
     return `<div class="room-mode">
       <p class="helper">Play mode · <strong>${s.remote ? 'Remote' : 'In person'}</strong></p>
       <button class="button secondary" type="button" data-control="set-mode">
         ${s.remote ? 'Switch to in-person play' : 'Switch to remote play'}
       </button>
-    </div>`;
+    </div>${removal}`;
+  }
+
+  function playerRemovalNotice(notice) {
+    const message = {
+      left: ' was removed from the room.',
+      restarted: ' was removed. This round has restarted.',
+      lobby: ' was removed. Start a new game when more players join.',
+      finished: ' was removed. The remaining scores have been tallied.'
+    }[notice.outcome];
+    return `<p class="role-note room-removal" role="status"><strong>${safe(notice.name)}</strong>${message}</p>`;
   }
 
   function writing(s) {
@@ -459,8 +482,8 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
 
   function admitResults(s) {
     const {culpritId,tallies,correct,scores,tied} = s.result;
-    const culprit = s.players.find(player => player.id === culpritId);
-    const prediction = s.players.find(player => player.id === s.admit.prediction);
+    const culprit = s.admit.culpritName ?? s.players.find(player => player.id === culpritId)?.name;
+    const prediction = s.admit.predictionName ?? s.players.find(player => player.id === s.admit.prediction)?.name;
     const {questionPoints,culpritPoints} = scores[s.me.id];
     const correctNames = s.players.filter(player => correct.includes(player.id)).map(player => player.name);
     const players = s.players.map(player => ({
@@ -469,12 +492,12 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       total: tallies[player.id].reduce((sum,count) => sum + count,0)
     })).sort((a,b) => b.score - a.score);
     const culpritTotal = tallies[culpritId].reduce((sum,count) => sum + count,0);
-    return box(safe(culprit.name) + ' is the culprit', `<div class="role-note stack">
+    return box(safe(culprit) + ' is the culprit', `<div class="role-note stack">
       <p>${culpritTotal} accusations across all three clues.</p>
       ${tied ? '<p>A draw among the tied players decided the culprit.</p>' : ''}
       <p><strong>Your score · ${questionPoints + culpritPoints} of 6 points</strong><br>
         ${questionPoints} of 3 for the questions · ${culpritPoints} of 3 for the culprit</p>
-      ${prediction ? `<p>You picked <strong>${safe(prediction.name)}</strong>.${culpritPoints ? ' +3 points' : ''}</p>` : ''}
+      ${prediction ? `<p>You picked <strong>${safe(prediction)}</strong>.${culpritPoints ? ' +3 points' : ''}</p>` : ''}
       <p><strong>Correct predictions</strong><br>${correctNames.length ? safe(correctNames.join(', ')) : 'Nobody guessed correctly.'}</p>
     </div>
     <h3>Points this round</h3>
@@ -650,7 +673,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     document.body.dataset.game = next.game;
     // Changing modes only replaces screens whose content changes, preserving unfinished drafts.
     const sharedReading = next.remote && ['read','admit-story','admit-clue-ready','press-story','press-read','press-reader-vote'].includes(next.phase);
-    const key = JSON.stringify([next.code,next.phase,next.round,next.me?.submitted,next.me?.voted,next.me?.roundReady,
+    const key = JSON.stringify([next.code,next.phase,next.round,next.revision,next.me?.submitted,next.me?.voted,next.me?.roundReady,
       next.reading?.index,next.admit?.clue,next.admit?.choice,next.admit?.prediction,next.admit?.ready,admitAccusationOpen,next.press?.ready,
       sharedReading,next.phase === 'lobby' && next.players]);
     if (displayed !== key) {
@@ -688,6 +711,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       else root.querySelector('.round-top').insertAdjacentHTML('afterend',controls);
       const header = root.querySelector('.round-top');
       header.insertAdjacentHTML(header.classList.contains('plot-wait') ? 'beforebegin' : 'afterend','<div id="room-play-mode"></div>');
+      if (next.removalNotice) header.insertAdjacentHTML('afterend',playerRemovalNotice(next.removalNotice));
       root.insertAdjacentHTML('beforeend','<p class="error room-error" id="room-error" role="alert" hidden></p>');
       displayedManagement = null;
       displayedMode = null;
@@ -715,11 +739,11 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
       controls.innerHTML = management(next);
       controls.hidden = !controls.hasChildNodes();
     }
-    const modeKey = JSON.stringify([next.canManage,next.remote,next.phase === 'final']);
+    const modeKey = JSON.stringify([next.canManage,next.remote,next.phase,next.players.length]);
     if (modeKey !== displayedMode) {
       displayedMode = modeKey;
       const control = root.querySelector('#room-play-mode');
-      control.innerHTML = playMode(next);
+      control.innerHTML = roomSettings(next);
       control.hidden = !control.hasChildNodes();
     }
     updateProgress(next);
@@ -831,7 +855,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
     }
   }
 
-  const actionData = (action, data = {}) => ({room:code, round:state.round, phase:state.phase, action, ...data});
+  const actionData = (action, data = {}) => ({room:code, round:state.round, phase:state.phase, revision:state.revision, action, ...data});
 
   root.addEventListener('submit', event => {
     event.preventDefault();
@@ -845,6 +869,7 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         break;
       case 'join': act('join',values,button); break;
       case 'transfer': act('action', actionData('transfer', values), button); break;
+      case 'remove-player': act('action', actionData('remove-player', values), button); break;
       case 'vote': act('action', actionData('vote', values), button); break;
       case 'plot-step': choosePlotWord(values,button); break;
       case 'submit':

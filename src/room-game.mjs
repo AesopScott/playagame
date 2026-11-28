@@ -11,6 +11,7 @@ const STORIES = [
   ['The Supermarket in the Deep End', 'At the grand opening of the town swimming pool, the lifeguard pulled the plug by mistake. The water drained away, revealing a fully stocked supermarket at the bottom. The cashier looked up and yelled, “Finally. Somebody can cover my break.”']
 ];
 const PLOT_ROUNDS = 5;
+const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
 const SUDDEN_DEATH_OPENING = 'At midnight, the lost-and-found bin rang like a telephone. The janitor answered it. A voice said, “We’d like our moon back.”';
 const TRAITS = [[0,0], [0,1], [1,0], [0,2], [2,0], [1,2], [2,1], [2,2], [3,1], [1,3], [3,2], [2,3]];
@@ -75,8 +76,9 @@ export function joinRoom(room, value) {
   return token;
 }
 
-function startRound(room, now) {
+function startRound(room, now, restart = false) {
   room.number++;
+  delete room.removalNotice;
   room.entries = {};
   room.votes = {};
   room.order = [];
@@ -92,6 +94,10 @@ function startRound(room, now) {
     room.scene = room.deck[room.number - 1];
     room.admit = {clue:0, ballots:room.scene.traits.map(() => ({})), predictions:{}, ready:{}};
   } else if (room.game === 'plot') {
+    if (!restart && room.plotReader) {
+      const players = Object.keys(room.players);
+      room.plotReader = players[(players.indexOf(room.plotReader) + 1) % players.length];
+    }
     room.plotReadAloud = true;
     room.roundReady = {};
     room.plotDeck ??= shuffle(plotDrafts);
@@ -146,9 +152,13 @@ function tallyAdmit(room) {
 }
 
 function roundReader(room) {
-  const players = Object.keys(room.players);
+  if (room.game === 'plot' && room.plotReader) return room.plotReader;
+  const players = room.readerPlan ?? Object.keys(room.players);
   return players[(room.number - 1) % players.length];
 }
+
+const member = (room, token) => room.players[token] ?? room.departed?.[token];
+const partyRounds = room => room.admitGroupVote || room.pressCabinet;
 
 function finishScoredGame(room, gameState) {
   const players = Object.values(room.players);
@@ -157,6 +167,11 @@ function finishScoredGame(room, gameState) {
   gameState.champion = shuffle(leaders)[0].id;
   gameState.finalTie = leaders.length > 1;
   room.phase = 'final';
+}
+
+function nextScoredRound(room, gameState, now) {
+  if (room.number < room.rounds) startRound(room,now);
+  else finishScoredGame(room,gameState);
 }
 
 function actPress(room, token, {action,choice}, now) {
@@ -190,8 +205,7 @@ function actPress(room, token, {action,choice}, now) {
   } else if (action === 'press-ready' && room.phase === 'result') {
     room.press.ready[token] = true;
     if (Object.keys(room.press.ready).length < count) return;
-    if (room.number < room.rounds) startRound(room,now);
-    else finishScoredGame(room,room.press);
+    nextScoredRound(room,room.press,now);
   } else {
     throw new GameError('That action isn’t available at this stage.');
   }
@@ -237,10 +251,8 @@ function actAdmit(room, token, {action, clue, choice}, now) {
       } else {
         session.clue++;
       }
-    } else if (room.number < room.rounds) {
-      startRound(room,now);
     } else {
-      finishScoredGame(room,session);
+      nextScoredRound(room,session,now);
     }
   } else {
     throw new GameError('That action isn’t available at this stage.');
@@ -344,7 +356,7 @@ function afterRound(room) {
 function advance(room, now) {
   switch (room.phase) {
     case 'lobby':
-      if (Object.keys(room.players).length < 3) throw new GameError('At least three players must join.');
+      if (Object.keys(room.players).length < MIN_PLAYERS) throw new GameError('At least three players must join.');
       startRound(room, now);
       break;
     case 'write':
@@ -467,9 +479,88 @@ function readyForRound(room, token, now) {
   if (Object.keys(room.roundReady).length === Object.keys(room.players).length) advance(room,now);
 }
 
+function removePlayer(room, id, now) {
+  if (room.phase === 'final') throw new GameError('This game has ended.');
+  const before = Object.keys(room.players);
+  const target = before.find(token => room.players[token].id === id);
+  if (!target || target === room.master) throw new GameError('Choose another player in this room.',400);
+  const {name} = room.players[target];
+  const reader = room.phase === 'lobby' ? null : roundReader(room);
+  const resolved = room.phase === 'result';
+  room.departed ??= {};
+  room.departed[target] = {id,name};
+  delete room.players[target];
+  room.revision = (room.revision ?? 0) + 1;
+  const remaining = before.length - 1;
+
+  if (room.phase === 'lobby') {
+    if (partyRounds(room)) room.rounds = remaining;
+    room.removalNotice = {name,outcome:'left'};
+    return;
+  }
+
+  if (remaining < MIN_PLAYERS) {
+    for (const player of Object.values(room.players)) {
+      player.points = 0;
+      player.deductions = 0;
+    }
+    Object.assign(room,{
+      phase:'lobby',number:0,deadline:null,story:room.originalStory,history:[],
+      scene:null,result:null,entries:{},votes:{},order:[],admit:null,press:null,roundReady:{},
+      culprit:null,dossiers:[],plotReadAloud:false
+    });
+    delete room.readerPlan;
+    delete room.plotReader;
+    delete room.completedStory;
+    if (partyRounds(room)) room.rounds = remaining;
+    room.removalNotice = {name,outcome:'lobby'};
+    return;
+  }
+
+  if (partyRounds(room)) {
+    room.readerPlan ??= before;
+    const index = room.readerPlan.indexOf(target);
+    if (index >= room.number - (resolved ? 0 : 1)) {
+      room.readerPlan.splice(index,1);
+      room.rounds--;
+    }
+  } else if (room.game === 'plot') {
+    if (reader === target) {
+      room.plotReader = before[(before.indexOf(target) + (resolved ? before.length - 1 : 1)) % before.length];
+    } else {
+      room.plotReader = reader;
+    }
+  }
+
+  const gameState = room.admit ?? room.press;
+  if (resolved) {
+    const ready = gameState?.ready ?? room.roundReady;
+    if (ready) {
+      delete ready[target];
+      if (Object.keys(ready).length === remaining) {
+        if (gameState) nextScoredRound(room,gameState,now);
+        else advance(room,now);
+      }
+    }
+    room.removalNotice = {name,outcome:'left'};
+  } else if (room.number > room.rounds && gameState) {
+    room.number--;
+    room.entries = {};
+    room.votes = {};
+    room.order = [];
+    room.result = null;
+    finishScoredGame(room,gameState);
+    room.removalNotice = {name,outcome:'finished'};
+  } else {
+    room.number--;
+    startRound(room,now,true);
+    room.removalNotice = {name,outcome:'restarted'};
+  }
+}
+
 export function roomAction(room, token, data, now) {
   const action = data.action;
-  if (['advance','transfer','set-mode'].includes(action) && token !== room.master) {
+  if (['advance','transfer','set-mode','remove-player'].includes(action) && token !== room.master) {
     throw new GameError('Only the current game master can do that.',403);
   }
   if (action === 'set-mode') {
@@ -478,13 +569,19 @@ export function roomAction(room, token, data, now) {
     room.remote = data.remote;
     return;
   }
+  if (action === 'remove-player') {
+    removePlayer(room,data.player,now);
+    return;
+  }
   if (action === 'transfer') {
     const player = Object.keys(room.players).find(key => room.players[key].id === data.player);
     if (!player || player === room.master) throw new GameError('Choose another player in this room.',400);
     room.master = player;
     return;
   }
-  if (data.phase !== room.phase || data.round !== room.number) throw new GameError('The round has moved on. The screen will refresh.');
+  if (data.phase !== room.phase || data.round !== room.number || (data.revision ?? 0) !== (room.revision ?? 0)) {
+    throw new GameError('The round has moved on. The screen will refresh.');
+  }
   switch (action) {
     case 'advance':
       if ((room.admitGroupVote || room.pressCabinet) && room.phase !== 'lobby') throw new GameError('The game moves on when the players are ready.');
@@ -515,7 +612,7 @@ function admitState(room, token) {
   const {title,place,report,traits,predictionPrompt} = room.scene;
   const reader = roundReader(room);
   const info = {
-    clue, reader:room.players[reader].name, canRead:reader === token,
+    clue, reader:member(room,reader)?.name, canRead:reader === token,
     count:Object.keys(ready).length, ready:Object.hasOwn(ready,token)
   };
   switch (room.phase) {
@@ -539,6 +636,11 @@ function admitState(room, token) {
       break;
     case 'result':
       info.prediction = predictions[token];
+      if (room.departed) {
+        const people = [...Object.values(room.players),...Object.values(room.departed)];
+        info.culpritName = people.find(player => player.id === room.result.culpritId)?.name;
+        info.predictionName = people.find(player => player.id === info.prediction)?.name;
+      }
       break;
     case 'final':
       info.champion = champion;
@@ -583,7 +685,7 @@ export function roomState(room, token, origin, now) {
   }
   if (revealed && room.plotReadAloud && room.votes[token]) {
     const {choice,guess} = room.votes[token];
-    const author = room.players[room.entries[choice].author];
+    const author = member(room,room.entries[choice].author);
     me.authorGuess = {correct:guess === author.id, author:author.name};
   }
   let press = null;
@@ -592,7 +694,7 @@ export function roomState(room, token, origin, now) {
     const reader = roundReader(room);
     const canRead = reader === token;
     const {ready,champion,finalTie} = room.press;
-    press = {reader:room.players[reader].name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
+    press = {reader:member(room,reader)?.name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
     if (room.phase === 'press-story' && (canRead || room.remote)) {
       const {title,place,president,country,report} = room.scene;
       press.story = {title,place,president,country,report};
@@ -611,7 +713,7 @@ export function roomState(room, token, origin, now) {
     const visible = {id, letter:String.fromCharCode(65+i), text:entry.text, label:entry.label ?? null, change:entry.change ?? null, own:entry.author === token};
     if (entry.changes) visible.changes = entry.changes;
     if (revealed) {
-      visible.author = room.players[entry.author].name;
+      visible.author = member(room,entry.author).name;
       visible.votes = room.result.counts[id];
     }
     return visible;
@@ -619,6 +721,7 @@ export function roomState(room, token, origin, now) {
   return {
     code:room.code, game:room.game, title:TITLES[room.game], masterId:room.players[room.master].id,
     canManage:token === room.master, phase:room.phase, round:room.number, rounds:room.rounds, remote:room.remote ?? false,
+    revision:room.revision ?? 0, removalNotice:room.removalNotice ?? null,
     timeLeft:room.deadline === null ? null : Math.max(0,Math.ceil((room.deadline-now)/1000)),
     ready:Object.keys(room.entries).length, voted:Object.keys(room.votes).length,
     readyForRound:Object.keys(room.roundReady ?? {}).length,
