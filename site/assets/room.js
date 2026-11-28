@@ -676,13 +676,12 @@ import { reserveInvite, rotateInvite, showInvite } from './browser-session.mjs';
         const status = {write: 'Writing', read: next.remote ? 'Read along' : 'Read aloud', vote: 'Voting', result: 'Round reveal', final: 'Game over'}[next.phase];
         const countdown = next.timeLeft !== null ? '<strong class="room-clock" data-clock></strong>' : '';
         const label = safe(next.me.name) + ' · ' + status;
-        const plotBallotPhase = next.plotReadAloud && (next.phase === 'read' || next.phase === 'vote');
-        const left = plotBallotPhase ? '' : scenePanel(next);
+        const left = scenePanel(next);
         const right = next.phase === 'write' ? writing(next) : next.phase === 'read' ? reading(next) : next.phase === 'vote' ? voting(next) : results(next);
         const roundLabel = next.suddenDeath ? 'Sudden death' : 'Round ' + next.round + ' of ' + next.rounds;
         const plotTitle = next.plotReadAloud && next.phase !== 'final' ? (next.suddenDeath ? 'Sudden death' : 'Plot #' + next.round) : null;
         root.innerHTML = `${heading(label,plotTitle ?? next.title,plotTitle ? '' : `<p>${roundLabel} ${countdown}</p>`)}
-          <div class="${plotBallotPhase ? 'room-stage' : 'round-grid'}">${left}${right}</div>`;
+          <div class="round-grid">${left}${right}</div>`;
       }
       const controls = '<div class="room-management" id="room-management"></div>';
       if (next.plotReadAloud || ((next.admitGroupVote || next.pressCabinet) && next.phase !== 'lobby')) root.insertAdjacentHTML('beforeend',controls);
