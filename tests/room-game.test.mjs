@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import legacyDecks from '../src/party-scenarios.json' with { type: 'json' };
 import { newRoom, joinRoom, roomAction, roomState, tick } from '../src/room-game.mjs';
 
 function openPlotBallot(room, reader, now) {
@@ -30,6 +31,8 @@ test('room creator can play and pass control without revealing the private objec
 
 test('elapsed writing with no submissions reveals cleanly',() => {
   const {room,token}=newRoom('ABCDE',{game:'press',rounds:1,name:'Ames'},0);
+  room.pressCabinet=false;
+  room.deck=legacyDecks.press.slice(0,1);
   joinRoom(room,'Bo');
   joinRoom(room,'Cy');
   roomAction(room,token,{action:'advance',phase:'lobby',round:0},1);
@@ -38,8 +41,10 @@ test('elapsed writing with no submissions reveals cleanly',() => {
   assert.equal(room.result.winner,null);
 });
 
-test('reaction edits validate the selected word and preserve everything else',() => {
+test('legacy reaction edits validate the selected word and preserve everything else',() => {
   const {room,token}=newRoom('ABCDE',{game:'press',rounds:1,name:'Ames'},0);
+  room.pressCabinet=false;
+  room.deck=legacyDecks.press.slice(0,1);
   joinRoom(room,'Bo'); joinRoom(room,'Cy');
   roomAction(room,token,{action:'advance',phase:'lobby',round:0},1);
   const original=room.scene.reactions[0];
@@ -48,6 +53,90 @@ test('reaction edits validate the selected word and preserve everything else',()
   assert.throws(()=>roomAction(room,token,{...action,replacement:'two words'},2),{status:400});
   roomAction(room,token,{...action,replacement:'casserole'},2);
   assert.equal(Object.values(room.entries)[0].text,original.slice(0,first.index)+'casserole'+original.slice(first.index+first[0].length));
+});
+
+test('Not My President restricts the edit to three words and saves the reader’s vote for last', () => {
+  const {room,token:first} = newRoom('ABCDE',{game:'press',rounds:6,name:'Ames'},0);
+  const second = joinRoom(room,'Bo');
+  const third = joinRoom(room,'Cy');
+  assert.equal(room.rounds,3);
+  assert.equal(room.deck.length,12);
+  for (const scene of room.deck) {
+    assert.equal(scene.report.split('\n\n').length,3);
+    assert.equal(scene.reactions.length,4);
+    for (const {text,targets} of scene.reactions) {
+      const matches = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)];
+      assert.equal(new Set(targets).size,3);
+      assert.ok(targets.every(index=>Number.isInteger(index) && matches[index]));
+    }
+  }
+  const act = (token,action,data={})=>roomAction(room,token,{action,phase:room.phase,round:room.number,...data},2);
+  const snapshot = token=>roomState(room,token,'https://playagame.ai',2);
+  act(first,'advance');
+  assert.ok(snapshot(first).press.story);
+  assert.equal(snapshot(second).press.story,undefined);
+  assert.throws(()=>act(second,'press-open'),{status:403});
+  act(first,'press-open');
+  const {text,targets} = snapshot(first).press.reactions[0];
+  const match = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)][targets[0]];
+  const edit = {reaction:0,word:targets[0],replacement:'kazoo'};
+  assert.throws(()=>act(first,'submit',{...edit,word:99}),{status:400});
+  assert.throws(()=>act(first,'submit',{...edit,replacement:'two words'}),{status:400});
+  assert.throws(()=>act(first,'submit',{...edit,replacement:match[0]}),{status:400});
+  for (const token of [first,second,third]) act(token,'submit',edit);
+  assert.equal(room.phase,'press-read');
+  const entries = snapshot(first).entries;
+  const firstEntry = entries.find(entry=>entry.own);
+  assert.equal(entries.length,3);
+  assert.equal(firstEntry.text,text.slice(0,match.index)+'kazoo'+text.slice(match.index+match[0].length));
+  assert.deepEqual(firstEntry.change,[match.index,5]);
+  assert.deepEqual(snapshot(second).entries,[]);
+  assert.throws(()=>act(second,'press-cabinet'),{status:403});
+  act(first,'press-cabinet');
+  const thirdEntry = snapshot(third).entries.find(entry=>entry.own);
+  assert.throws(()=>act(first,'press-vote',{choice:thirdEntry.id}),{status:403});
+  assert.throws(()=>act(third,'press-vote',{choice:thirdEntry.id}),{status:400});
+  act(second,'press-vote',{choice:firstEntry.id});
+  assert.equal(room.phase,'press-vote');
+  act(third,'press-vote',{choice:firstEntry.id});
+  assert.equal(room.phase,'press-reader-vote');
+  assert.deepEqual(snapshot(second).entries,[]);
+  assert.throws(()=>act(first,'press-vote',{choice:firstEntry.id}),{status:400});
+  act(first,'press-vote',{choice:thirdEntry.id});
+  assert.deepEqual([first,second,third].map(token=>room.players[token].points),[2,0,1]);
+  assert.equal(snapshot(first).entries.find(entry=>entry.own).votes,2);
+  act(first,'press-ready');
+  act(second,'press-ready');
+  assert.equal(room.phase,'result');
+  act(third,'press-ready');
+  assert.equal(snapshot(second).press.canRead,true);
+  assert.equal(room.number,2);
+});
+
+test('Not My President plays one distinct crisis for every player and reveals the final winner', () => {
+  const {room,token:first} = newRoom('ABCDE',{game:'press',rounds:1,name:'Player 1'},0);
+  const tokens = [first,...Array.from({length:11},(_,index)=>joinRoom(room,'Player ' + (index+2)))];
+  const act = (token,action,data={})=>roomAction(room,token,{action,phase:room.phase,round:room.number,...data},2);
+  const snapshot = token=>roomState(room,token,'https://playagame.ai',2);
+  const titles = new Set();
+  act(first,'advance');
+  for (const reader of tokens) {
+    assert.equal(snapshot(reader).press.canRead,true);
+    titles.add(snapshot(reader).press.story.title);
+    act(reader,'press-open');
+    for (const token of tokens) act(token,'submit',{reaction:0,word:room.scene.reactions[0].targets[0],replacement:'wombat'});
+    act(reader,'press-cabinet');
+    const ids = Object.fromEntries(Object.entries(room.entries).map(([id,{author}])=>[author,id]));
+    for (const token of tokens.filter(token=>token!==reader)) {
+      act(token,'press-vote',{choice:ids[token===first ? tokens[1] : first]});
+    }
+    act(reader,'press-vote',{choice:ids[reader===first ? tokens[1] : first]});
+    for (const token of tokens) act(token,'press-ready');
+  }
+  assert.equal(titles.size,12);
+  assert.equal(room.phase,'final');
+  assert.equal(snapshot(first).press.champion,room.players[first].id);
+  assert.equal(snapshot(first).players[0].points,132);
 });
 
 test('Admit It scores question leaders and awards three points for the culprit after a tied tally', () => {

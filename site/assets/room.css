@@ -16,6 +16,7 @@
 .story-line, .room-result .ballot-line { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .plot-draft { font-size:1.15rem; line-height:1.5; }
 .plot-choice { min-height:52px; font-size:1.1rem; cursor:pointer; }
+[data-game="press"] .room-words .word { min-height:48px; }
 .plot-history { margin-top:12px; }
 .plot-history summary { cursor:pointer; min-height:44px; display:list-item; padding-block:10px; }
 .room-stage { width:min(100%, 680px); margin-inline:auto; }

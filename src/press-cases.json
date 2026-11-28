@@ -1,0 +1,494 @@
+[
+  {
+    "title": "The Moon Files a Noise Complaint",
+    "place": "Flapjack Bay",
+    "country": "The Grand Republic of Noodlefjord",
+    "president": "President Bixby Lunchpail",
+    "report": "At 8:57 on Thursday night, the harbormaster at Flapjack Bay signed for a certified letter. The return address just said “UP.” Inside was a noise complaint from the moon. After nine, it said, the tides were to stop slapping the seawall, rattling the boats, and making that little sucking noise under the pier.\n\nThe harbormaster took it down to the beach and read it to the ocean. The ocean listened politely, then soaked him to the waist. He called the Foreign Office and asked if that counted as a formal reply.\n\nBy breakfast, the moon had submitted a second complaint about the seals. President Bixby Lunchpail called an emergency press conference. All the reporters were handed felt slippers, and the president’s staff asked them to clap by wiggling their fingers.",
+    "reactions": [
+      {
+        "text": "We will send our quietest diplomat to negotiate with the moon.",
+        "targets": [
+          4,
+          5,
+          10
+        ]
+      },
+      {
+        "text": "I am moving the ocean to a more suitable location.",
+        "targets": [
+          2,
+          4,
+          9
+        ]
+      },
+      {
+        "text": "Our government respects the moon’s right to a reasonable bedtime.",
+        "targets": [
+          2,
+          8,
+          9
+        ]
+      },
+      {
+        "text": "I have instructed the tides to use their indoor voices.",
+        "targets": [
+          4,
+          8,
+          9
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Goose Who Won the Harbor Election",
+    "place": "Honk-on-Sea",
+    "country": "The Commonwealth of Croutonia",
+    "president": "President Myrtle Shoehorn",
+    "report": "The harbor election was expected to be a quiet affair. Two candidates had spent six weeks arguing about whether the parking meters should be blue or slightly bluer. Then someone wrote in a goose. By noon, the goose had won by forty-seven votes.\n\nThe clerk went down to the pier to swear it in. The goose bit through the ribbon on the oath, ran off with the clerk’s sandwich, and left a footprint in the space marked “Signature.” Its supporters said it was already getting more done than the previous commissioner.\n\nWhen the goose declared the entire waterfront a bread-only zone, President Myrtle Shoehorn called a press conference. The president’s aides cleared every sandwich out of the building first.",
+    "reactions": [
+      {
+        "text": "The goose has earned a seat at the table.",
+        "targets": [
+          1,
+          5,
+          8
+        ]
+      },
+      {
+        "text": "We will negotiate a fair supply of bread.",
+        "targets": [
+          2,
+          4,
+          7
+        ]
+      },
+      {
+        "text": "The new commissioner will be given an official office.",
+        "targets": [
+          2,
+          7,
+          8
+        ]
+      },
+      {
+        "text": "I have asked our lawyers to review the goose’s platform.",
+        "targets": [
+          4,
+          6,
+          9
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Tuesday Goes Missing",
+    "place": "The Isle of Whoops",
+    "country": "The Federation of Toastovia",
+    "president": "President Tuppence Wobble",
+    "report": "On what should have been Tuesday, the baker at the Isle of Whoops opened the shop, turned over the sign, and discovered it was Wednesday. So did the school principal, the postmaster, and everyone who had gone to bed promising to take the bins out in the morning.\n\nThe ferry captain swore he’d seen Tuesday on the schedule at sunset. The calendar printer insisted one of his employees had folded it into a brochure for a pancake breakfast. The employee said that was a very serious accusation to make on a Wednesday.\n\nBy lunch, half the island wanted Tuesday back and the other half wanted to know if missing work still counted. President Tuppence Wobble arrived with a wall calendar, a roll of tape, and a very nervous expression.",
+    "reactions": [
+      {
+        "text": "We will search every available calendar until Tuesday turns up.",
+        "targets": [
+          2,
+          5,
+          7
+        ]
+      },
+      {
+        "text": "The public should remain calm and put out their bins.",
+        "targets": [
+          3,
+          4,
+          9
+        ]
+      },
+      {
+        "text": "I am asking Wednesday to make room for a brief inspection.",
+        "targets": [
+          3,
+          9,
+          10
+        ]
+      },
+      {
+        "text": "Anyone who finds Tuesday should report it to our emergency hotline.",
+        "targets": [
+          5,
+          9,
+          10
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Waterfall Goes Back Up",
+    "place": "The Upsydaisy Falls",
+    "country": "The Republic of Puddlewick",
+    "president": "President Horatio Soggybottom",
+    "report": "At the Upsydaisy Falls, the tour guides had a very easy script. “Welcome,” they said. “The water goes down.” At nine on Saturday morning, the water stopped halfway down, shuddered, and changed its mind.\n\nThe first busload of tourists watched the pool empty into the sky. Two fish went with it. A third stayed behind and looked, according to one witness, like it had seen this coming. The gift shop immediately doubled the price of its postcards and put a new sticker on them that said “Before.”\n\nPresident Horatio Soggybottom arrived in rain boots. An aide suggested calling an engineer. The president suggested speaking slowly to the waterfall in case it was embarrassed.",
+    "reactions": [
+      {
+        "text": "We are sending a team of engineers to ask gravity what happened.",
+        "targets": [
+          4,
+          6,
+          9
+        ]
+      },
+      {
+        "text": "Until further notice, visitors should bring an extra umbrella.",
+        "targets": [
+          3,
+          7,
+          8
+        ]
+      },
+      {
+        "text": "I will issue a formal apology to the fish.",
+        "targets": [
+          4,
+          5,
+          8
+        ]
+      },
+      {
+        "text": "The waterfall is entitled to a brief recess.",
+        "targets": [
+          1,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Vending Machine Starts Issuing Passports",
+    "place": "Biscuit Junction",
+    "country": "The Sprinkleton Republic",
+    "president": "President Petunia Picklejar",
+    "report": "At the Biscuit Junction bus station, Elliot put two coins in the vending machine and pressed C-4 for cheese crackers. Out popped a passport. It had his name, a very flattering photo, and the words “Valid for snacks and international travel.”\n\nElliot put in two more coins. This time he got the crackers and a visa for a country he’d never heard of. By lunch, the line stretched past the bus stop. Someone had taped a note over the keypad that said, “D-7 has the shortest customs queue.”\n\nPresident Petunia Picklejar sent the foreign minister to investigate. He came back holding a family-size bag of pretzels and said he could now legally visit the inside of a vending machine.",
+    "reactions": [
+      {
+        "text": "We will review every passport issued by this machine.",
+        "targets": [
+          2,
+          4,
+          8
+        ]
+      },
+      {
+        "text": "I advise citizens to keep their travel documents in a secure folder.",
+        "targets": [
+          2,
+          7,
+          11
+        ]
+      },
+      {
+        "text": "From now on, customs officers will accept exact change.",
+        "targets": [
+          3,
+          6,
+          8
+        ]
+      },
+      {
+        "text": "The machine has requested a meeting with our foreign minister.",
+        "targets": [
+          3,
+          5,
+          9
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Mountain Asks for a Transfer",
+    "place": "Mount Crankypants",
+    "country": "The United Hills of Grumbleton",
+    "president": "President Milton Fidget",
+    "report": "One morning the parks department found a letter tacked to the trailhead at Mount Crankypants. The mountain had requested a transfer. It said its current view was a parking lot, its nearest neighbor hummed at night, and people kept telling it how much nicer it was in the fall.\n\nThe parks director laughed until he drove up the access road and found it ended in a very tidy semicircle. The mountain had moved three feet while he was on hold with the permit office. A hiker who’d planned a six-mile loop discovered he was already back at his car.\n\nPresident Milton Fidget promised to look into the request, which made the mountain ask what the president meant by “look into.” It had been waiting two hundred years for a bench.",
+    "reactions": [
+      {
+        "text": "We will offer the mountain a better view as soon as possible.",
+        "targets": [
+          4,
+          6,
+          7
+        ]
+      },
+      {
+        "text": "The mountain may nominate one trusted neighbor to come with it.",
+        "targets": [
+          3,
+          5,
+          6
+        ]
+      },
+      {
+        "text": "I have asked the permit office to find a larger envelope.",
+        "targets": [
+          4,
+          9,
+          10
+        ]
+      },
+      {
+        "text": "In the meantime, visitors should respect the mountain’s need for privacy.",
+        "targets": [
+          3,
+          5,
+          10
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Statues All Turn Their Backs",
+    "place": "Wobblegate Square",
+    "country": "The Republic of Marmaladia",
+    "president": "President Doris Turnipseed",
+    "report": "At six every morning, the curator of Wobblegate Square counted twelve statues facing the town hall. On Monday she counted twelve backs. Overnight, every statue had turned to face the bakery.\n\nThe road crew turned the statues back with a crane. By the time the driver put the keys away, the statues had turned around again. A bronze admiral who had stared straight ahead for a hundred years had somehow turned his head even farther to see the cinnamon buns come out.\n\nPresident Doris Turnipseed called an emergency meeting in the square. It had to be moved to the bakery because the statues were making the president feel ignored.",
+    "reactions": [
+      {
+        "text": "I will ask the curator to negotiate with the admiral.",
+        "targets": [
+          4,
+          6,
+          9
+        ]
+      },
+      {
+        "text": "The bakery must publish its bun schedule immediately.",
+        "targets": [
+          1,
+          5,
+          7
+        ]
+      },
+      {
+        "text": "We will rotate the town hall to restore order.",
+        "targets": [
+          2,
+          5,
+          8
+        ]
+      },
+      {
+        "text": "Every statue is entitled to a reasonable breakfast.",
+        "targets": [
+          1,
+          6,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Mailbox Gives Unsolicited Advice",
+    "place": "Little Flannel",
+    "country": "The Flannelborian Republic",
+    "president": "President Percy Puddingfoot",
+    "report": "On a wet Thursday in Little Flannel, a woman posted a birthday card and heard the mailbox say, “You can do better.” She tried a second card. The mailbox said that one looked like a dentist had picked it out.\n\nThe postmaster put up an OUT OF ORDER sign. The mailbox told him to stop blaming everything on his job. By lunch, there was a line around the corner. One man put in his wedding invitation and got it back stamped THINK ABOUT IT.\n\nPresident Percy Puddingfoot sent a very short letter to the mailbox asking what it wanted. The mailbox sent it back with three pages about the president’s tone.",
+    "reactions": [
+      {
+        "text": "We are assigning a counselor to the mailbox.",
+        "targets": [
+          2,
+          4,
+          7
+        ]
+      },
+      {
+        "text": "Citizens should use a plain envelope during this crisis.",
+        "targets": [
+          4,
+          5,
+          8
+        ]
+      },
+      {
+        "text": "I will personally review the mailbox’s correspondence.",
+        "targets": [
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "text": "The postal service will provide emergency tape upon request.",
+        "targets": [
+          1,
+          5,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The State Dinner Is Served Backwards",
+    "place": "The Great Hall of Tater-on-Tweed",
+    "country": "The Free Republic of Taterwick",
+    "president": "President Agnes Forkworthy",
+    "report": "The Great Hall of Tater-on-Tweed spent three days getting ready for the state dinner. There were six courses, two kinds of fork, and an entire rehearsal for the moment the soup arrived.\n\nThen the doors swung open and the waiters served everyone a bill. Next came mints, then coffee, then pudding. The guests applauded because they thought this was a local custom. An ambassador finished his coffee just in time to be offered a live chicken.\n\nPresident Agnes Forkworthy sent an aide into the kitchen to find the menu. He came back carrying seven aprons and said the kitchen was currently serving breakfast to the chairs.",
+    "reactions": [
+      {
+        "text": "Please save the chicken until after the speeches.",
+        "targets": [
+          1,
+          3,
+          7
+        ]
+      },
+      {
+        "text": "I have instructed the kitchen to reverse the menu.",
+        "targets": [
+          2,
+          4,
+          8
+        ]
+      },
+      {
+        "text": "This dinner will proceed in a dignified order.",
+        "targets": [
+          1,
+          6,
+          7
+        ]
+      },
+      {
+        "text": "The ambassador may request an additional fork.",
+        "targets": [
+          1,
+          5,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The National Anthem Gets Put on Hold",
+    "place": "The Palace of Interminable Calls",
+    "country": "The Republic of Holdovia",
+    "president": "President Marjorie Ringring",
+    "report": "Every year at noon, the brass band at the Palace of Interminable Calls played the national anthem from the balcony. This year the conductor lifted his baton, the band inhaled, and a recorded voice said, “Your anthem is very important to us.”\n\nA gentle flute version played for twenty seconds. Then another voice announced a wait time of forty-seven minutes. The conductor pressed zero on the metronome. This sent the nation straight to a survey.\n\nPresident Marjorie Ringring came onto the balcony and asked if anybody had tried hanging up and singing it themselves. The recorded voice thanked her for her patience.",
+    "reactions": [
+      {
+        "text": "I have asked the band to remain on the balcony.",
+        "targets": [
+          4,
+          6,
+          9
+        ]
+      },
+      {
+        "text": "Please direct all complaints to our ceremonial hotline.",
+        "targets": [
+          3,
+          6,
+          7
+        ]
+      },
+      {
+        "text": "The public may hum quietly until further notice.",
+        "targets": [
+          1,
+          3,
+          7
+        ]
+      },
+      {
+        "text": "We will investigate the source of the flute.",
+        "targets": [
+          2,
+          4,
+          7
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The Country Runs Out of Left Turns",
+    "place": "Roundabout Junction",
+    "country": "The Commonwealth of Turnipround",
+    "president": "President Neville Uturn",
+    "report": "At breakfast on Monday, the traffic office at Roundabout Junction sent out a notice saying the country’s supply of left turns had run out. Three delivery drivers immediately tried anyway. All three came back from the right carrying someone else’s lunch.\n\nA bus driver improvised by making three rights. This worked until he reached the national roundabout, where he kept passing his passengers faster than they could get on. By lunchtime someone had put out a little table to sell sandwiches to the people going past.\n\nPresident Neville Uturn arrived for a press conference. His motorcade drove by the podium three times before an aide thought to move the podium.",
+    "reactions": [
+      {
+        "text": "The transport minister will issue temporary directions.",
+        "targets": [
+          1,
+          5,
+          6
+        ]
+      },
+      {
+        "text": "We are borrowing a limited number of turns.",
+        "targets": [
+          2,
+          4,
+          7
+        ]
+      },
+      {
+        "text": "Motorists should carry an extra sandwich.",
+        "targets": [
+          0,
+          4,
+          5
+        ]
+      },
+      {
+        "text": "All government vehicles will follow the parade route.",
+        "targets": [
+          1,
+          2,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The National Portrait Blinks First",
+    "place": "Framebottom Palace",
+    "country": "The United Provinces of Crinkleton",
+    "president": "President Clement Crumpet",
+    "report": "At Framebottom Palace, the president’s official portrait had hung over the main staircase for twenty years. A cleaner who dusted the frame every morning swore there was one consistent thing about it. The president in the picture never blinked.\n\nOn Friday it blinked during a school visit. Then it rolled its eyes. A child asked if it could make a face. The portrait obliged, and by noon the palace gift shop was selling postcards of the president sticking out his tongue.\n\nPresident Clement Crumpet stood beside the portrait for a press conference so everyone could see the difference. The portrait winked at the reporters before the real president had a chance to say hello.",
+    "reactions": [
+      {
+        "text": "I will speak with the portrait after lunch.",
+        "targets": [
+          2,
+          5,
+          7
+        ]
+      },
+      {
+        "text": "The palace will establish an official blinking policy.",
+        "targets": [
+          1,
+          6,
+          7
+        ]
+      },
+      {
+        "text": "Please return the postcards to the gift shop.",
+        "targets": [
+          1,
+          3,
+          7
+        ]
+      },
+      {
+        "text": "I am considering a small adjustment to the frame.",
+        "targets": [
+          4,
+          5,
+          8
+        ]
+      }
+    ]
+  }
+]
