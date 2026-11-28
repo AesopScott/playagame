@@ -37,6 +37,7 @@ async function api(path,data,token,status=200) {
 await ready();
 const homepage = await (await request('/')).text();
 assert.ok(homepage.includes('Four mobile games'));
+assert.match(homepage, /class="night-card gnomes"[^>]*>[\s\S]*?class="night-play">Play Solo /);
 for (const title of ['Lost the Plot','Admit It','Not My President','Game of Gnomes']) {
   assert.ok(homepage.includes(title),title+' is missing from Game Night');
 }
@@ -66,12 +67,15 @@ assert.equal(landing.status,302);
 assert.equal(landing.headers.get('cache-control'),'no-store');
 assert.equal(new URL(landing.headers.get('location')).searchParams.get('invite'),short);
 assert.match((await api('join',{room:short,name:'Early player'},undefined,409)).error,/setting up/);
-const masterRequest = {game:'plot',rounds:5,name:'Short-link host',session:browserSession};
+const masterRequest = {game:'plot',rounds:5,name:'Short-link host',remote:true,session:browserSession};
 const shortRoom = await api('create',masterRequest);
 assert.equal(shortRoom.state.code,privateRoom);
 assert.equal(shortRoom.state.joinUrl,origin+'/'+short);
+assert.equal(shortRoom.state.remote,true);
 assert.equal((await api('create',masterRequest)).token,shortRoom.token);
-assert.equal((await api('join',{room:short,name:'Short-link player'})).state.code,privateRoom);
+const shortJoin = await api('join',{room:short,name:'Short-link player'});
+assert.equal(shortJoin.state.code,privateRoom);
+assert.equal(shortJoin.state.remote,true);
 assert.equal(new URL((await request('/'+invites[3].short)).url).pathname,'/games/game-of-gnomes/');
 console.log('Verified unique three-digit invites, repeat visits, delayed joining, and the Game of Gnomes launch link.');
 
@@ -112,6 +116,11 @@ for (const game of ['plot','admit','press']) {
       assert.equal(story.rounds,tokens.length);
       assert.equal(story.admit.story.title,titles[index]);
       assert.equal((await state(waiting)).admit.story,undefined);
+      if (round === 1) {
+        await action(second,'set-mode','admit-story',round,{remote:true});
+        assert.deepEqual((await state(waiting)).admit.story,story.admit.story);
+        await action(second,'set-mode','admit-story',round,{remote:false});
+      }
       await action(waiting,'admit-open','admit-story',round,{clue:0},403);
       for (let clue=0; clue<votes.length; clue++) {
         const phase = clue === 0 ? 'admit-story' : 'admit-clue-ready';
@@ -165,6 +174,10 @@ for (const game of ['plot','admit','press']) {
       assert.equal(opening.rounds,tokens.length);
       assert.equal(opening.press.story.report.split('\n\n').length,3);
       assert.equal(listener.press.story,undefined);
+      if (round === 1) {
+        await action(second,'set-mode','press-story',round,{remote:true});
+        assert.deepEqual((await state(cabinet[0])).press.story,opening.press.story);
+      }
       titles.add(opening.press.story.title);
       await action(cabinet[0],'press-open','press-story',round,{},403);
       await action(reader,'press-open','press-story',round);
@@ -176,6 +189,12 @@ for (const game of ['plot','admit','press']) {
       await Promise.all(tokens.map((token,i)=>action(token,'submit','press-write',round,edits[i])));
       const read = await state(reader);
       assert.equal(read.entries.length,3);
+      if (round === 1) {
+        const shared = (await state(cabinet[0])).entries;
+        assert.deepEqual(shared.map(entry=>entry.text),read.entries.map(entry=>entry.text));
+        assert.ok(shared.every(entry=>!('author' in entry)));
+        await action(second,'set-mode','press-read',round,{remote:false});
+      }
       assert.equal((await state(cabinet[0])).entries.length,0);
       const entryIds = {[reader]:read.entries.find(entry=>entry.own).id};
       await action(reader,'press-cabinet','press-read',round);
@@ -217,6 +236,13 @@ for (const game of ['plot','admit','press']) {
       const waiting = tokens.find(token=>token!==reader);
       assert.deepEqual((await state(waiting)).reading,{active:false});
       assert.equal((await state(reader)).reading.index,0);
+      if (round === 1) {
+        await action(first,'set-mode','read',round,{remote:true},403);
+        await action(second,'set-mode','read',round,{remote:true});
+        const display = (await state(reader)).reading;
+        assert.deepEqual((await state(waiting)).reading,{...display,active:false});
+        await action(second,'set-mode','read',round,{remote:false});
+      }
       await action(waiting,'read-next','read',round,{response:0},403);
       await action(reader,'read-next','read',round,{response:0});
       await action(reader,'read-back','read',round,{response:1});

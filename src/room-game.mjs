@@ -37,18 +37,19 @@ function shuffle(items) {
   return result;
 }
 
-export function newRoom(code, {game, rounds, name}, now) {
+export function newRoom(code, {game, rounds, name, remote = false}, now) {
   const supportedRounds = game === 'plot' ? [PLOT_ROUNDS,1,3,6] : [1,3,6];
   if (!Object.hasOwn(TITLES, game) || !supportedRounds.includes(rounds)) {
     throw new GameError('Choose a game and a valid number of rounds.', 400);
   }
+  if (typeof remote !== 'boolean') throw new GameError('Choose a valid play mode.',400);
   if (game === 'plot') rounds = PLOT_ROUNDS;
   if (game === 'admit' || game === 'press') rounds = 1;
   const [storyTitle, originalStory] = game === 'plot' ? shuffle(STORIES)[0] : [null, null];
   const deck = game === 'admit' ? admitCases
     : game === 'press' ? shuffle(pressCases) : [];
   const room = {
-    code, game, rounds, storyTitle, originalStory, story: originalStory, history: [],
+    code, game, rounds, remote, storyTitle, originalStory, story: originalStory, history: [],
     players: {}, master: null, phase: 'lobby', number: 0, deadline: null,
     admitGroupVote: game === 'admit',
     pressCabinet: game === 'press',
@@ -468,8 +469,14 @@ function readyForRound(room, token, now) {
 
 export function roomAction(room, token, data, now) {
   const action = data.action;
-  if (['advance','transfer'].includes(action) && token !== room.master) {
+  if (['advance','transfer','set-mode'].includes(action) && token !== room.master) {
     throw new GameError('Only the current game master can do that.',403);
+  }
+  if (action === 'set-mode') {
+    if (room.phase === 'final') throw new GameError('This game has ended.');
+    if (typeof data.remote !== 'boolean') throw new GameError('Choose a valid play mode.',400);
+    room.remote = data.remote;
+    return;
   }
   if (action === 'transfer') {
     const player = Object.keys(room.players).find(key => room.players[key].id === data.player);
@@ -513,7 +520,7 @@ function admitState(room, token) {
   };
   switch (room.phase) {
     case 'admit-story':
-      if (info.canRead) info.story = {title,place,report};
+      if (info.canRead || room.remote) info.story = {title,place,report};
       break;
     case 'admit-vote':
       info.question = traits[clue];
@@ -568,7 +575,7 @@ export function roomState(room, token, origin, now) {
   if (room.phase === 'read') {
     const reader = roundReader(room);
     reading = {active:reader === token};
-    if (reading.active) {
+    if (reading.active || room.remote) {
       reading.index = room.readIndex;
       reading.count = room.order.length;
       reading.text = room.entries[room.order[room.readIndex]].text;
@@ -586,7 +593,7 @@ export function roomState(room, token, origin, now) {
     const canRead = reader === token;
     const {ready,champion,finalTie} = room.press;
     press = {reader:room.players[reader].name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
-    if (room.phase === 'press-story' && canRead) {
+    if (room.phase === 'press-story' && (canRead || room.remote)) {
       const {title,place,president,country,report} = room.scene;
       press.story = {title,place,president,country,report};
     }
@@ -595,7 +602,8 @@ export function roomState(room, token, origin, now) {
       press.champion = champion;
       press.finalTie = finalTie;
     }
-    showEntries = room.phase === 'result' || (canRead && ['press-read','press-reader-vote'].includes(room.phase)) ||
+    showEntries = room.phase === 'result' || (room.phase === 'press-read' && (canRead || room.remote)) ||
+      (canRead && room.phase === 'press-reader-vote') ||
       (!canRead && room.phase === 'press-vote');
   }
   const entries = (showEntries ? room.order : []).map((id,i) => {
@@ -610,7 +618,7 @@ export function roomState(room, token, origin, now) {
   });
   return {
     code:room.code, game:room.game, title:TITLES[room.game], masterId:room.players[room.master].id,
-    canManage:token === room.master, phase:room.phase, round:room.number, rounds:room.rounds,
+    canManage:token === room.master, phase:room.phase, round:room.number, rounds:room.rounds, remote:room.remote ?? false,
     timeLeft:room.deadline === null ? null : Math.max(0,Math.ceil((room.deadline-now)/1000)),
     ready:Object.keys(room.entries).length, voted:Object.keys(room.votes).length,
     readyForRound:Object.keys(room.roundReady ?? {}).length,

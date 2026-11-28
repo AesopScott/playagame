@@ -2,6 +2,8 @@
 
 Game Night is the homepage for Lost the Plot, Admit It, Not My President, and Game of Gnomes. The three party games run in phone-only rooms. The first player becomes game master, plays alongside everyone else, and can pass control to another player. Game of Gnomes is a solo browser game and uses its existing browser save key.
 
+The game master can choose Remote when creating a party room or switch modes in the lobby or during play. Remote puts each story and read-aloud response on every player’s screen. The round leader still controls when to move on.
+
 In Lost the Plot, each player gets a different secret objective and changes three words in a prepared response. The reader rotates through the players in join order and reads the anonymous responses aloud. Each funniest vote earns the author a point, and each correct author guess earns the voter a point. The funniest response carries the story forward and earns its author one bonus point per manually entered word. The next round starts when everyone taps Ready. Most points after five rounds wins, with sudden death for a tie.
 
 In Admit It, each player takes one turn as reader, in join order. The reader opens the clues one at a time. Everyone names a player for each of three questions, then predicts the culprit. Picking a player tied for the most votes on a question earns one point, and predicting the culprit earns three more. The room advances together through each clue’s results, the culprit reveal, and the next case. After the last case, everyone taps Master Thief to see the winner and final scores. A draw settles a tie for the most accusations or the highest overall score.
