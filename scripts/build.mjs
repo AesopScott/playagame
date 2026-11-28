@@ -30,11 +30,11 @@ const redirects = gnomeFiles.filter(name => name !== 'index.html').flatMap(name 
 await writeFile(join(out, '_redirects'), redirects.join('\n') + '\n');
 const version = (await readFile(join(root, 'VERSION'), 'utf8')).trim();
 const release = encodeURIComponent(version);
-const roomPages = ['','room','games/lost-the-plot','games/admit-it','games/not-my-president'];
+const roomPages = ['','room','games/lost-the-plot','games/admit-it','games/not-my-president','games/id-buy-that'];
 await Promise.all(roomPages.map(async page => {
   const path = join(out,page,'index.html');
   const html = await readFile(path,'utf8');
-  await writeFile(path,html.replace(/(assets\/(?:room\.(?:css|js)|rebuild\.css|browser-session\.mjs))"/g,(_,asset) => `${asset}?v=${release}"`));
+  await writeFile(path,html.replace(/(assets\/(?:room\.(?:css|js)|(?:game-themes|rebuild)\.css|browser-session\.mjs))"/g,(_,asset) => `${asset}?v=${release}"`));
 }));
 const roomScript = join(out,'assets','room.js');
 const script = await readFile(roomScript,'utf8');

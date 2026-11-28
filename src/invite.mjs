@@ -1,5 +1,5 @@
 export const shortCode = /^[1-9]\d{2}$/;
-const games = new Set(['plot','admit','press','gnomes']);
+const games = new Set(['plot','admit','press','pitch','gnomes']);
 const namespace = 'active-invites';
 
 export async function inviteOwner({ game, session }) {

@@ -32,3 +32,9 @@
 [data-game="plot"] [name="text"] { min-height: 230px; }
 .admit-pick { min-height:52px; }
 .room-result.entry-meta { display:flex; }
+.pitch-brief p { line-height:1.5; }
+.pitch-brief summary { cursor:pointer; min-height:44px; padding-block:10px; }
+.pitch-parts { display:grid; gap:8px; margin:0; overflow-wrap:anywhere; }
+.pitch-parts dt, [data-pitch-builder] h2 small { color:var(--muted); font-size:.78rem; font-weight:700; }
+.pitch-parts dd { margin:0; line-height:1.4; }
+[data-game="pitch"] .button, [data-game="pitch"] .choice { min-height:52px; }

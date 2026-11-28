@@ -59,19 +59,25 @@ h2 { font-size: clamp(1.3rem, 3vw, 2.4rem); }
 .end-games { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:15px; }
 .end-games button { min-height:44px; padding:8px 13px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:transparent; font:inherit; cursor:pointer; }
 .end-games button:disabled, .end-games p { color:var(--muted); }
-.night-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.night-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .night-card { min-width: 0; display: flex; flex-direction: column; background: var(--game-color); color: #221c25; text-decoration: none; overflow: hidden; border-radius: 16px; transition: box-shadow .18s; }
 .night-card:hover { box-shadow: 0 0 0 2px var(--game-color); }
 .night-art { height: clamp(150px, 18vw, 266px); }
 .night-card.president img { object-position: center 32%; }
 .night-copy { display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 18px clamp(14px, 2.5vw, 26px); }
 .night-details { display: flex; flex: 1; flex-direction: column; gap: 10px; }
-.night-copy h2 { font: 700 clamp(1.8rem, 3.35vw, 3.15rem)/.96 Georgia, serif; letter-spacing: -.06em; }
+.night-copy h2 { font: 700 clamp(1.8rem, 3.35vw, 3.15rem)/.96 Georgia, serif; letter-spacing: -.06em; overflow-wrap: anywhere; }
 .night-details p { line-height: 1.4; }
 .night-play { align-self: start; margin-top: auto; border-top: 1px solid #2117244d; width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-weight: 800; }
 
 
+.pitch { --game-color: #eca9ba; }
 .gnomes { --game-color: #d8c995; }
+@media (min-width: 1201px) {
+  .night-copy { padding-inline: clamp(14px, 1.55vw, 23px); }
+  .night-copy h2 { font-size: clamp(1.8rem, 3vw, 3.05rem); }
+}
+@media (max-width: 1200px) { .night-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1030px) { .night-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 590px) { .wrap { width: calc(100% - 28px); } .topbar-inner { min-height: 55px; } .night-grid { grid-template-columns: 1fr; } .night-art { height: clamp(155px,49vw,240px); } .night-copy { padding: 15px; } .night-hero h1 { font-size: clamp(3.15rem,11.3vw,5rem); } }
 @media (width > 590px) {

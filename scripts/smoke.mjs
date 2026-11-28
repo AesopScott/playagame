@@ -36,14 +36,14 @@ async function api(path,data,token,status=200) {
 
 await ready();
 const homepage = await (await request('/')).text();
-assert.ok(homepage.includes('Four mobile games'));
+assert.ok(homepage.includes('Five mobile games'));
 assert.ok(homepage.includes('End all my games'));
 assert.ok(homepage.includes(`assets/browser-session.mjs?v=${encodeURIComponent(version)}"`));
 assert.match(homepage, /class="night-card gnomes"[^>]*>[\s\S]*?class="night-play">Play Solo /);
-for (const title of ['Lost the Plot','Admit It','Not My President','Game of Gnomes']) {
+for (const title of ['Lost the Plot','Admit It','Not My President','I’d Buy That!','Game of Gnomes']) {
   assert.ok(homepage.includes(title),title+' is missing from Game Night');
 }
-for (const [slug,title] of [['lost-the-plot','Lost the Plot'],['admit-it','Admit It'],['not-my-president','Not My President'],['game-of-gnomes','Game of Gnomes'],['room','Join a room']]) {
+for (const [slug,title] of [['lost-the-plot','Lost the Plot'],['admit-it','Admit It'],['not-my-president','Not My President'],['id-buy-that','I’d Buy That!'],['game-of-gnomes','Game of Gnomes'],['room','Join a room']]) {
   const response=await request(slug==='room'?'/room/':'/games/'+slug+'/');
   assert.equal(response.status,200,slug);
   const html = await response.text();
@@ -58,11 +58,11 @@ const legacy = await request('/assemble-your-team.html');
 assert.equal(legacy.status,200,'Legacy game link resolves');
 assert.match(new URL(legacy.url).pathname,/^\/games\/game-of-gnomes\/assemble-your-team(?:\.html)?$/);
 assert.match(await (await request('/games/game-of-gnomes/ui-shared.js')).text(),/gogGameStateV2/);
-console.log('Verified Game Night, four game pages, join screen, and legacy Game of Gnomes links.');
+console.log('Verified Game Night, five game pages, the join screen, and legacy Game of Gnomes links.');
 
 const browserSession = randomBytes(32).toString('hex');
-const invites = await Promise.all(['plot','admit','press','gnomes'].map(game => api('invite',{game,session:browserSession})));
-assert.equal(new Set(invites.map(invite=>invite.short)).size,4);
+const invites = await Promise.all(['plot','admit','press','gnomes','pitch'].map(game => api('invite',{game,session:browserSession})));
+assert.equal(new Set(invites.map(invite=>invite.short)).size,5);
 for (const invite of invites) {
   assert.equal(new URL(invite.joinUrl).origin,origin);
   assert.match(new URL(invite.joinUrl).pathname,/^\/[1-9]\d{2}$/);
@@ -104,12 +104,14 @@ assert.equal(new URL((await request('/'+invites[3].short)).url).pathname,'/games
 console.log('Verified unique three-digit invites, repeat visits, delayed joining, and the Game of Gnomes launch link.');
 console.log('Verified game-master-only room closure, disabled invites, and retrying closure.');
 
-for (const game of ['plot','admit','press']) {
+for (const game of ['plot','admit','press','pitch']) {
   const rounds = game === 'plot' ? 5 : 1;
-  const {token:first,state:initial} = await api('create',{game,rounds,name:'Release Check A'});
+  const invite = game === 'pitch' ? invites[4].short : undefined;
+  const {token:first,state:initial} = await api('create',{game,rounds,name:'Release Check A',
+    ...(invite ? {session:browserSession,short:invite} : {})});
   const room=initial.code;
-  const {token:second,state:other} = await api('join',{room,name:'Release Check B'});
-  const {token:third} = await api('join',{room,name:'Release Check C'});
+  const {token:second,state:other} = await api('join',{room:invite ?? room,name:'Release Check B'});
+  const {token:third} = await api('join',{room:invite ?? room,name:'Release Check C'});
   assert.equal(initial.canManage,true);
   assert.equal(initial.rounds,rounds);
   assert.equal(other.canManage,false);
@@ -118,7 +120,7 @@ for (const game of ['plot','admit','press']) {
   const action=(token,action,phase,round,data={},status)=>api('action',{room,action,phase,round,...data},token,status);
   await api('state?room='+room,undefined,undefined,401);
   await action(first,'advance','lobby',0);
-  const opening = {admit:'admit-story',press:'press-story',plot:'write'}[game];
+  const opening = {admit:'admit-story',press:'press-story',pitch:'pitch-brief',plot:'write'}[game];
   await action(first,'transfer',opening,1,{player:other.me.id});
   await action(first,'advance',opening,1,{},403);
   assert.equal((await state(second)).canManage,true);
@@ -246,6 +248,79 @@ for (const game of ['plot','admit','press']) {
     assert.equal(final.press.champion,firstId);
     assert.deepEqual(final.players.map(player=>player.points),[6,3,0]);
     console.log('Verified Not My President reader rotation, shared voting, scores, and the finale recording.');
+    continue;
+  }
+  if (game==='pitch') {
+    const products = new Set();
+    for (const [index,reader] of tokens.entries()) {
+      const round = index + 1;
+      const guest = tokens[(index+1)%tokens.length];
+      const opening = await state(reader);
+      const inPerson = round !== 2;
+      assert.equal(opening.pitch.canRead,inPerson);
+      assert.equal(opening.rounds,tokens.length);
+      products.add(opening.pitch.product.title);
+      if (inPerson) {
+        assert.equal(opening.phase,'pitch-brief');
+        assert.equal((await state(guest)).pitch.product,undefined);
+        await action(guest,'pitch-open','pitch-brief',round,{},403);
+        await action(reader,'pitch-open','pitch-brief',round);
+      } else {
+        assert.equal(opening.phase,'pitch-write');
+        assert.equal(opening.pitch.reader,undefined);
+        assert.deepEqual((await state(guest)).pitch.product,opening.pitch.product);
+      }
+      const drafts = await Promise.all(tokens.map(state));
+      const hands = drafts.map(snapshot=>snapshot.pitch.options);
+      assert.ok(hands.every(hand=>hand.length===3 && hand.every(list=>list.length===4)));
+      for (let category=0;category<3;category++) {
+        assert.equal(new Set(hands.flatMap(hand=>hand[category])).size,12);
+      }
+      const preset = {audience:0,campaign:0,slogan:0};
+      await action(first,'submit','pitch-write',round,{...preset,campaign:4},400);
+      await action(first,'submit','pitch-write',round,preset);
+      await action(second,'submit','pitch-write',round,{...preset,slogan:'custom',customSlogan:' '},400);
+      await action(second,'submit','pitch-write',round,{...preset,audience:'custom',customAudience:hands[1][0][0].toUpperCase()},400);
+      assert.equal((await state(second)).me.submitted,false);
+      await action(second,'submit','pitch-write',round,{audience:'custom',campaign:'custom',slogan:'custom',
+        customAudience:'Cranky jockeys',customCampaign:'Rent a blimp for the parking lot',customSlogan:'The board approves this message.'});
+      await action(third,'submit','pitch-write',round,{...preset,campaign:1});
+      if (inPerson) {
+        const presentation = await state(reader);
+        assert.equal(presentation.phase,'pitch-read');
+        assert.equal(presentation.entries.length,3);
+        assert.ok(presentation.entries.every(entry=>entry.text.split('\n').length===3));
+        assert.equal((await state(guest)).entries.length,0);
+        await action(guest,'pitch-ballot','pitch-read',round,{},403);
+        if (round===3) await action(second,'set-mode','pitch-read',round,{remote:true});
+        else await action(reader,'pitch-ballot','pitch-read',round);
+      }
+      const ballots = await Promise.all(tokens.map(state));
+      const ids = ballots.map(snapshot => {
+        assert.equal(snapshot.phase,'pitch-vote');
+        assert.equal(snapshot.entries.length,3);
+        assert.ok(snapshot.entries.every(entry=>!('author' in entry) && !('customEntries' in entry)));
+        assert.deepEqual(snapshot.pitch.product,opening.pitch.product);
+        return snapshot.entries.find(entry=>entry.own).id;
+      });
+      await action(first,'pitch-vote','pitch-vote',round,{choice:ids[0]},400);
+      await Promise.all(tokens.map((token,i)=>action(token,'pitch-vote','pitch-vote',round,{choice:ids[i===0 ? 1 : 0]})));
+      const results = await state(first);
+      assert.equal(results.phase,'result');
+      assert.equal(results.entries.find(entry=>entry.own).votes,2);
+      assert.equal(results.entries.find(entry=>entry.own).text,hands[0].map(options=>options[0]).join('\n'));
+      const custom = results.entries.find(entry=>entry.text.endsWith('The board approves this message.'));
+      assert.equal(custom.customEntries,3);
+      assert.equal(custom.votes,1);
+      if (round<3) await action(second,'set-mode','result',round,{remote:round===1});
+      await Promise.all(tokens.map(token=>action(token,'pitch-ready','result',round)));
+    }
+    const final = await state(third);
+    assert.equal(products.size,tokens.length);
+    assert.equal(final.phase,'final');
+    assert.equal(final.pitch.champion,other.me.id);
+    assert.deepEqual(final.players.map(player=>player.points),[6,12,0]);
+    console.log('Verified I’d Buy That! invites, private cards, hotseat and remote play, voting, and write-in points.');
     continue;
   }
   const submission = index => ({replacements:[
