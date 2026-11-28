@@ -1,6 +1,5 @@
 
 .join-panel { max-width: 540px; }
-.room-code { color: var(--accent); font-size: clamp(2.6rem, 9vw, 5.25rem); line-height: 1; font-weight: 850; letter-spacing: .1em; }
 .room-roster, .room-entries { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .room-roster { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
 .room-roster li, .room-result { padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-raised); overflow-wrap: anywhere; }
@@ -15,4 +14,13 @@
 .room-words .word { margin: 0; }
 .room-error { position: sticky; bottom: 8px; padding: 12px; margin-top: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
 .story-line, .room-result .ballot-line { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.plot-draft { font-size:1.15rem; line-height:1.5; }
+.plot-choice { min-height:52px; font-size:1.1rem; cursor:pointer; }
+.plot-history { margin-top:12px; }
+.plot-history summary { cursor:pointer; min-height:44px; display:list-item; padding-block:10px; }
+.plot-stage { width:min(100%, 680px); margin-inline:auto; }
+.plot-wait { min-height:60vh; display:grid; place-content:center; text-align:center; }
+[data-plot-panel] h2 small { font-size:.68em; }
+[data-plot-ballot] .button, [data-reader] .button { min-height:52px; }
+[data-game="plot"] .room-management { margin-block-start:18px; }
 [data-game="plot"] [name="text"] { min-height: 230px; }

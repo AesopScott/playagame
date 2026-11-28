@@ -1,19 +1,16 @@
 import decks from './party-scenarios.json' with { type: 'json' };
+import { plotDrafts } from './plot-drafts.mjs';
 
 const TITLES = { plot: 'Lost the Plot', admit: 'Admit It', press: 'Not My President' };
-const OBJECTIVES = [
-  'Introduce an absurd misunderstanding.', 'Make an ordinary object suspicious.',
-  'Introduce an incompetent villain.', 'Add a ridiculous family secret.',
-  'Make someone dramatically overreact.', 'Introduce an unexpected visitor.',
-  'Turn a small inconvenience into a huge problem.', 'Reveal a completely unexpected motive.',
-  'Make the narrator unreliable.', 'Introduce a bizarre rule everyone follows.',
-  'Add an unexpected plot twist.', 'Introduce an utterly impractical gadget.'
-];
 const STORIES = [
+  ['The Penguin at the Returns Desk', 'A penguin returned a library book forty years early. It left a brass key on the desk, and the librarian quietly locked the front door.'],
   ['The Sunday Dinner Incident', 'Grandma invited the family over for Sunday dinner. Everything was going according to plan until someone knocked on the door.'],
   ['The Last Act', 'The neighborhood held its annual talent show. Nobody expected the final contestant to arrive with a mysterious suitcase.'],
-  ['Breakfast at the Quiet Hotel', 'A family checked into a quiet hotel for the weekend. At breakfast, the manager made a very unusual announcement.']
+  ['Breakfast at the Quiet Hotel', 'A family checked into a quiet hotel for the weekend. At breakfast, the manager made a very unusual announcement.'],
+  ['The Supermarket in the Deep End', 'At the grand opening of the town swimming pool, the lifeguard pulled the plug by mistake. The water drained away, revealing a fully stocked supermarket at the bottom. The cashier looked up and yelled, “Finally. Somebody can cover my break.”']
 ];
+const PLOT_ROUNDS = 5;
+const SUDDEN_DEATH_OPENING = 'At midnight, the lost-and-found bin rang like a telephone. The janitor answered it. A voice said, “We’d like our moon back.”';
 const TRAITS = [[0,0], [0,1], [1,0], [0,2], [2,0], [1,2], [2,1], [2,2], [3,1], [1,3], [3,2], [2,3]];
 const words = /\p{L}+(?:[’'-]\p{L}+)*/gu;
 const wordOnly = /^(?:\p{L}[\p{L}\p{M}]*)(?:[’'-]\p{L}[\p{L}\p{M}]*)*$/u;
@@ -39,9 +36,11 @@ function shuffle(items) {
 }
 
 export function newRoom(code, {game, rounds, name}, now) {
-  if (!Object.hasOwn(TITLES, game) || ![1,3,6].includes(rounds)) {
+  const supportedRounds = game === 'plot' ? [PLOT_ROUNDS,1,3,6] : [1,3,6];
+  if (!Object.hasOwn(TITLES, game) || !supportedRounds.includes(rounds)) {
     throw new GameError('Choose a game and a valid number of rounds.', 400);
   }
+  if (game === 'plot') rounds = PLOT_ROUNDS;
   const [storyTitle, originalStory] = game === 'plot' ? shuffle(STORIES)[0] : [null, null];
   const room = {
     code, game, rounds, storyTitle, originalStory, story: originalStory, history: [],
@@ -74,8 +73,15 @@ function startRound(room, now) {
   room.order = [];
   room.result = null;
   if (room.game === 'plot') {
-    const tasks = shuffle(OBJECTIVES);
-    Object.values(room.players).forEach((player,i) => { player.task = tasks[i]; });
+    room.plotReadAloud = true;
+    room.roundReady = {};
+    room.plotDeck ??= shuffle(plotDrafts);
+    const shift = (room.number - 1) * 5;
+    Object.values(room.players).forEach((player,i) => {
+      const {objective,...draft} = room.plotDeck[(i + shift) % room.plotDeck.length];
+      player.task = objective;
+      player.plotDraft = draft;
+    });
   } else {
     room.scene = room.deck[room.number - 1];
     if (room.game === 'admit') {
@@ -88,21 +94,40 @@ function startRound(room, now) {
     }
   }
   room.phase = 'write';
-  room.deadline = now + 90_000;
+  room.deadline = room.plotReadAloud ? null : now + 90_000;
 }
 
 function reveal(room) {
   const counts = Object.fromEntries(room.order.map(id => [id,0]));
-  for (const id of Object.values(room.votes)) counts[id]++;
+  const points = room.plotReadAloud
+    ? Object.fromEntries(Object.values(room.players).map(({id}) => [id,{funniest:0,guess:0,writeInBonus:0}]))
+    : null;
+  for (const [voter, ballot] of Object.entries(room.votes)) {
+    if (points) {
+      const author = room.players[room.entries[ballot.choice].author];
+      counts[ballot.choice]++;
+      points[author.id].funniest++;
+      if (ballot.guess === author.id) points[room.players[voter].id].guess++;
+    } else {
+      counts[ballot]++;
+    }
+  }
   const best = Math.max(0, ...Object.values(counts));
   const winner = best ? shuffle(room.order.filter(id => counts[id] === best))[0] : null;
   if (winner) {
     const entry = room.entries[winner];
     const author = room.players[entry.author];
-    author.points += 3;
+    if (points) points[author.id].writeInBonus = entry.writeIns ?? 0;
+    else author.points += 3;
     if (room.game === 'plot') {
-      room.story = entry.text;
+      room.story = entry.plotBeat ? room.story + '\n\n' + entry.text : entry.text;
       room.history.push({ round: room.number, winner: author.name, story: room.story });
+    }
+  }
+  if (points) {
+    for (const player of Object.values(room.players)) {
+      const {funniest,guess,writeInBonus} = points[player.id];
+      player.points += funniest + guess + writeInBonus;
     }
   }
   const culprit = room.game === 'admit' ? room.players[room.culprit] : null;
@@ -111,18 +136,43 @@ function reveal(room) {
       if (entry.author !== room.culprit && entry.suspect === culprit.id) room.players[entry.author].deductions++;
     }
   }
-  room.result = { winner, culprit: culprit?.name ?? null, counts };
-  room.phase = 'result';
+  room.result = { winner, culprit: culprit?.name ?? null, counts, points };
+  room.phase = room.plotReadAloud && afterRound(room) === 'final' ? 'final' : 'result';
   room.deadline = null;
 }
 
 function openVote(room, now) {
   room.order = shuffle(Object.keys(room.entries));
-  if (room.order.length < 2) {
+  if (room.plotReadAloud) {
+    room.phase = 'read';
+    room.readIndex = 0;
+  } else if (room.order.length < 2) {
     reveal(room);
   } else {
     room.phase = 'vote';
     room.deadline = now + 45_000;
+  }
+}
+
+function plotReader(room) {
+  const players = Object.keys(room.players);
+  return players[(room.number - 1) % players.length];
+}
+
+function readResponse(room, token, {action, response}) {
+  if (room.phase !== 'read' || token !== plotReader(room)) {
+    throw new GameError('Only this round’s reader can do that.',403);
+  }
+  if (response !== room.readIndex) throw new GameError('That response has moved on.');
+  const last = room.order.length - 1;
+  if (action === 'read-next' && room.readIndex < last) {
+    room.readIndex++;
+  } else if (action === 'read-back' && room.readIndex > 0) {
+    room.readIndex--;
+  } else if (action === 'open-ballot' && room.readIndex === last) {
+    room.phase = 'vote';
+  } else {
+    throw new GameError('Read through all responses before opening the vote.');
   }
 }
 
@@ -133,6 +183,19 @@ export function tick(room, now) {
   return true;
 }
 
+function plotChampion(room) {
+  const players = Object.values(room.players);
+  const highScore = Math.max(...players.map(player => player.points));
+  const leaders = players.filter(player => player.points === highScore);
+  return leaders.length === 1 ? leaders[0].name : null;
+}
+
+function afterRound(room) {
+  if (room.number < room.rounds) return 'round';
+  if (room.game === 'plot' && !plotChampion(room)) return 'sudden-death';
+  return 'final';
+}
+
 function advance(room, now) {
   switch (room.phase) {
     case 'lobby':
@@ -140,16 +203,27 @@ function advance(room, now) {
       startRound(room, now);
       break;
     case 'write':
+      if (room.plotReadAloud) throw new GameError('The reader starts when everyone has submitted.');
       if (Object.keys(room.entries).length < 2) throw new GameError('At least two submissions are needed to open voting early.');
       openVote(room,now);
       break;
     case 'vote':
+      if (room.game === 'plot') throw new GameError('Voting ends when everyone votes or the timer runs out.');
       reveal(room);
       break;
-    case 'result':
-      if (room.number === room.rounds) room.phase = 'final';
-      else startRound(room,now);
+    case 'result': {
+      const next = afterRound(room);
+      if (next === 'final') {
+        room.phase = 'final';
+        break;
+      }
+      if (next === 'sudden-death' && room.completedStory === undefined) {
+        room.completedStory = room.story;
+        room.story = SUDDEN_DEATH_OPENING;
+      }
+      startRound(room,now);
       break;
+    }
     default:
       throw new GameError('This game has ended.');
   }
@@ -171,6 +245,28 @@ function editReaction(room, {reaction, word, replacement}) {
   };
 }
 
+function editPlotDraft(draft, replacements) {
+  if (!Array.isArray(replacements) || replacements.length !== draft.edits.length) {
+    throw new GameError('Choose a replacement for each of the three words.',400);
+  }
+  const changes = [];
+  let writeIns = 0;
+  let text = draft.lead;
+  for (const [index, edit] of draft.edits.entries()) {
+    const {choice, customWord} = replacements[index] ?? {};
+    const replacement = choice === 'custom'
+      ? (typeof customWord === 'string' ? customWord.trim() : '')
+      : (typeof choice === 'string' && /^[0-3]$/.test(choice) ? edit.options[Number(choice)] : '');
+    if (!replacement || replacement.length > 35 || !wordOnly.test(replacement) || normalized(replacement) === normalized(edit.target)) {
+      throw new GameError('Pick a replacement or enter one different word for word ' + (index + 1) + '.',400);
+    }
+    if (choice === 'custom') writeIns++;
+    changes.push([text.length,replacement.length]);
+    text += replacement + edit.after;
+  }
+  return {text,changes,plotBeat:true,writeIns};
+}
+
 function submit(room, token, data, now) {
   if (room.phase !== 'write' || Object.values(room.entries).some(entry => entry.author === token)) {
     throw new GameError('Submissions are closed or your entry is already locked.');
@@ -178,6 +274,8 @@ function submit(room, token, data, now) {
   let entry;
   if (room.game === 'press') {
     entry = editReaction(room,data);
+  } else if (room.game === 'plot' && room.players[token].plotDraft) {
+    entry = editPlotDraft(room.players[token].plotDraft,data.replacements);
   } else {
     const text = typeof data.text === 'string' ? data.text.trim() : '';
     if (!text || text.length > (room.game === 'plot' ? 1500 : 220)) throw new GameError('Write a response within the character limit.',400);
@@ -193,13 +291,23 @@ function submit(room, token, data, now) {
   if (Object.keys(room.entries).length === Object.keys(room.players).length) openVote(room,now);
 }
 
-function vote(room,token,choice) {
+function vote(room,token,{choice,guess}) {
   if (room.phase !== 'vote' || Object.hasOwn(room.votes,token)) throw new GameError('Voting is closed or your vote is already locked.');
   if (typeof choice !== 'string' || !Object.hasOwn(room.entries,choice) || room.entries[choice].author === token) {
     throw new GameError('Vote for another player’s entry.',400);
   }
-  room.votes[token] = choice;
+  if (room.plotReadAloud && (typeof guess !== 'string' ||
+    !Object.values(room.players).some(player => player.id === guess && player !== room.players[token]))) {
+    throw new GameError('Guess who wrote the response you voted for.',400);
+  }
+  room.votes[token] = room.plotReadAloud ? {choice,guess} : choice;
   if (Object.keys(room.votes).length === Object.keys(room.players).length) reveal(room);
+}
+
+function readyForRound(room, token, now) {
+  if (!room.plotReadAloud || room.phase !== 'result') throw new GameError('The next round isn’t ready yet.');
+  room.roundReady[token] = true;
+  if (Object.keys(room.roundReady).length === Object.keys(room.players).length) advance(room,now);
 }
 
 export function roomAction(room, token, data, now) {
@@ -215,9 +323,16 @@ export function roomAction(room, token, data, now) {
   }
   if (data.phase !== room.phase || data.round !== room.number) throw new GameError('The round has moved on. The screen will refresh.');
   switch (action) {
-    case 'advance': advance(room,now); break;
+    case 'advance':
+      if (room.plotReadAloud && room.phase === 'result') throw new GameError('The next round starts when everyone is ready.');
+      advance(room,now);
+      break;
     case 'submit': submit(room,token,data,now); break;
-    case 'vote': vote(room,token,data.choice); break;
+    case 'vote': vote(room,token,data); break;
+    case 'ready': readyForRound(room,token,now); break;
+    case 'read-next':
+    case 'read-back':
+    case 'open-ballot': readResponse(room,token,data); break;
     default: throw new GameError('That action isn’t available.',403);
   }
 }
@@ -228,9 +343,13 @@ export function roomState(room, token, origin, now) {
   const me = {
     name: player.name, id: player.id,
     submitted: Object.values(room.entries).some(entry => entry.author === token),
-    voted: Object.hasOwn(room.votes,token)
+    voted: Object.hasOwn(room.votes,token),
+    roundReady: Object.hasOwn(room.roundReady ?? {},token)
   };
-  if (room.phase === 'write' && room.game === 'plot') me.task = player.task;
+  if (room.phase === 'write' && room.game === 'plot') {
+    me.task = player.task;
+    me.plotDraft = player.plotDraft;
+  }
   if (room.phase === 'write' && room.game === 'admit') {
     me.task = token === room.culprit ? 'You did it. Confess or accuse someone else.' : 'You didn’t do it. Follow the clues, or make a funny false confession.';
   }
@@ -240,9 +359,25 @@ export function roomState(room, token, origin, now) {
     scene = room.game === 'press' ? {title,place,report,president,country,reactions} :
       {title,place,report,clues,prompt,fields:fields.map(field=>field[0]),dossiers:room.dossiers,reveal:revealed ? ending : undefined};
   }
-  const entries = room.order.map((id,i) => {
+  let reading = null;
+  if (room.phase === 'read') {
+    const reader = plotReader(room);
+    reading = {active:reader === token};
+    if (reading.active) {
+      reading.index = room.readIndex;
+      reading.count = room.order.length;
+      reading.text = room.entries[room.order[room.readIndex]].text;
+    }
+  }
+  if (revealed && room.plotReadAloud && room.votes[token]) {
+    const {choice,guess} = room.votes[token];
+    const author = room.players[room.entries[choice].author];
+    me.authorGuess = {correct:guess === author.id, author:author.name};
+  }
+  const entries = (reading ? [] : room.order).map((id,i) => {
     const entry = room.entries[id];
     const visible = {id, letter:String.fromCharCode(65+i), text:entry.text, label:entry.label ?? null, change:entry.change ?? null, own:entry.author === token};
+    if (entry.changes) visible.changes = entry.changes;
     if (revealed) {
       visible.author = room.players[entry.author].name;
       visible.votes = room.result.counts[id];
@@ -254,9 +389,14 @@ export function roomState(room, token, origin, now) {
     canManage:token === room.master, phase:room.phase, round:room.number, rounds:room.rounds,
     timeLeft:room.deadline === null ? null : Math.max(0,Math.ceil((room.deadline-now)/1000)),
     ready:Object.keys(room.entries).length, voted:Object.keys(room.votes).length,
-    me, scene, entries, result:room.result, story:room.story,
+    readyForRound:Object.keys(room.roundReady ?? {}).length,
+    me, scene, entries, result:room.result, reading, plotReadAloud:room.plotReadAloud ?? false,
+    story:room.phase === 'final' ? room.completedStory ?? room.story : room.story,
+    next:room.phase === 'result' ? afterRound(room) : null,
+    suddenDeath:room.game === 'plot' && room.number > room.rounds,
+    champion:room.phase === 'final' && room.game === 'plot' ? plotChampion(room) : null,
     players:Object.values(room.players).map(({id,name,points,deductions})=>({id,name,points,deductions})),
-    joinUrl:origin + '/room/?room=' + room.code,
+    joinUrl:origin + (room.invite ? '/' + room.invite.short : '/room/?room=' + room.code),
     storyTitle:room.phase === 'final' ? room.storyTitle : null,
     history:room.phase === 'final' ? room.history : [],
     originalStory:room.phase === 'final' ? room.originalStory : null

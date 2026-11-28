@@ -9,6 +9,11 @@
         "name": "ROOMS",
         "class_name": "PartyRoom",
         "script_name": "playagame-rooms"
+      },
+      {
+        "name": "INVITES",
+        "class_name": "InviteDirectory",
+        "script_name": "playagame-rooms"
       }
     ]
   }

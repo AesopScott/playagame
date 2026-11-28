@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -49,12 +50,38 @@ assert.match(new URL(legacy.url).pathname,/^\/games\/game-of-gnomes\/assemble-yo
 assert.match(await (await request('/games/game-of-gnomes/ui-shared.js')).text(),/gogGameStateV2/);
 console.log('Verified Game Night, four game pages, join screen, and legacy Game of Gnomes links.');
 
+const browserSession = randomBytes(32).toString('hex');
+const invites = await Promise.all(['plot','admit','press','gnomes'].map(game => api('invite',{game,session:browserSession})));
+assert.equal(new Set(invites.map(invite=>invite.short)).size,4);
+for (const invite of invites) {
+  assert.equal(new URL(invite.joinUrl).origin,origin);
+  assert.match(new URL(invite.joinUrl).pathname,/^\/[1-9]\d{2}$/);
+}
+const {short, room:privateRoom} = invites[0];
+assert.equal((await api('invite',{game:'plot',session:browserSession})).short,short);
+assert.notEqual((await api('invite',{game:'plot',session:randomBytes(32).toString('hex')})).short,short);
+const landing = await fetch(origin+'/'+short,{redirect:'manual'});
+assert.equal(landing.status,302);
+assert.equal(landing.headers.get('cache-control'),'no-store');
+assert.equal(new URL(landing.headers.get('location')).searchParams.get('invite'),short);
+assert.match((await api('join',{room:short,name:'Early player'},undefined,409)).error,/setting up/);
+const masterRequest = {game:'plot',rounds:5,name:'Short-link host',session:browserSession};
+const shortRoom = await api('create',masterRequest);
+assert.equal(shortRoom.state.code,privateRoom);
+assert.equal(shortRoom.state.joinUrl,origin+'/'+short);
+assert.equal((await api('create',masterRequest)).token,shortRoom.token);
+assert.equal((await api('join',{room:short,name:'Short-link player'})).state.code,privateRoom);
+assert.equal(new URL((await request('/'+invites[3].short)).url).pathname,'/games/game-of-gnomes/');
+console.log('Verified unique three-digit invites, repeat visits, delayed joining, and the Game of Gnomes launch link.');
+
 for (const game of ['plot','admit','press']) {
-  const {token:first,state:initial} = await api('create',{game,rounds:1,name:'Release Check A'});
+  const rounds = game === 'plot' ? 5 : 1;
+  const {token:first,state:initial} = await api('create',{game,rounds,name:'Release Check A'});
   const room=initial.code;
   const {token:second,state:other} = await api('join',{room,name:'Release Check B'});
   const {token:third} = await api('join',{room,name:'Release Check C'});
   assert.equal(initial.canManage,true);
+  assert.equal(initial.rounds,rounds);
   assert.equal(other.canManage,false);
   assert.equal(new URL(initial.joinUrl).origin,origin);
   const state=token=>api('state?room='+room,undefined,token);
@@ -66,23 +93,75 @@ for (const game of ['plot','admit','press']) {
   assert.equal((await state(second)).canManage,true);
   const tokens=[first,second,third];
   const drafts=await Promise.all(tokens.map(state));
-  if (game==='plot') assert.equal(new Set(drafts.map(item=>item.me.task)).size,3);
+  if (game==='plot') {
+    assert.equal(new Set(drafts.map(item=>item.me.task)).size,3);
+    assert.ok(drafts.every(item=>item.me.plotDraft.edits.length===3 &&
+      item.me.plotDraft.edits.every(edit=>edit.options.length===4)));
+  }
   if (game==='admit') assert.equal(drafts.filter(item=>item.me.task.startsWith('You did it.')).length,1);
   if (game==='press') await action(first,'submit','write',1,{reaction:0,word:1,replacement:'two words'},400);
-  await Promise.all(tokens.map((token,index)=>action(token,'submit','write',1,game==='press'?
-    {reaction:index,word:1,replacement:'turnip'}:{text:'Release check entry '+index,suspect:initial.me.id})));
-  const ballots=await Promise.all(tokens.map(state));
-  assert.ok(ballots.every(item=>item.entries.length===3 && item.entries.every(entry=>!('author' in entry))));
-  await action(first,'vote','vote',1,{choice:ballots[0].entries.find(entry=>entry.own).id},400);
-  await Promise.all(tokens.map((token,index)=>action(token,'vote','vote',1,{choice:ballots[index].entries.find(entry=>!entry.own).id})));
-  const result=await state(second);
-  assert.equal(result.phase,'result');
-  assert.ok(result.entries.every(entry=>entry.author));
-  assert.equal(result.players.reduce((sum,player)=>sum+player.points,0),3);
-  if (game==='admit') assert.ok(result.result.culprit);
-  if (game==='press') assert.ok(result.entries.every(entry=>entry.text.includes('turnip')));
-  await action(second,'advance','result',1);
-  assert.equal((await state(third)).phase,'final');
+  const submissions = {
+    plot: index => ({replacements:[
+      index === 0 ? {choice:'custom',customWord:'flamingo'} : {choice:String(index)},
+      {choice:'0'},{choice:'1'}
+    ]}),
+    press: index => ({reaction:index,word:1,replacement:'turnip'}),
+    admit: index => ({text:'Release check entry ' + index,suspect:initial.me.id})
+  };
+  let story = drafts[0].story;
+  for (let round=1; round<=rounds; round++) {
+    await Promise.all(tokens.map((token,index)=>action(token,'submit','write',round,submissions[game](index))));
+    if (game==='plot') {
+      const reader = tokens[(round-1)%tokens.length];
+      const waiting = tokens.find(token=>token!==reader);
+      assert.deepEqual((await state(waiting)).reading,{active:false});
+      assert.equal((await state(reader)).reading.index,0);
+      await action(waiting,'read-next','read',round,{response:0},403);
+      await action(reader,'read-next','read',round,{response:0});
+      await action(reader,'read-back','read',round,{response:1});
+      for (let response=0; response<tokens.length-1; response++) await action(reader,'read-next','read',round,{response});
+      await action(reader,'open-ballot','read',round,{response:tokens.length-1});
+    }
+    const ballots = await Promise.all(tokens.map(state));
+    const ballot = ballots[0];
+    assert.equal(ballot.entries.length,3);
+    assert.ok(ballot.entries.every(entry=>!('author' in entry)));
+    const firstEntry = ballot.entries.find(entry=>entry.own);
+    const secondEntry = ballots[1].entries.find(entry=>entry.own);
+    if (round === 1) await action(first,'vote','vote',round,{choice:firstEntry.id},400);
+    await Promise.all(tokens.map((token,index)=>action(token,'vote','vote',round,{
+      choice:index === 0 ? secondEntry.id : firstEntry.id,
+      guess:index === 0 ? other.me.id : initial.me.id
+    })));
+    const result=await state(second);
+    assert.equal(result.phase,game==='plot' && round===rounds ? 'final' : 'result');
+    assert.ok(result.entries.every(entry=>entry.author));
+    assert.equal(result.players.reduce((sum,player)=>sum+player.points,0),round*(game==='plot' ? 7 : 3));
+    if (game==='plot') {
+      assert.equal(result.result.winner,firstEntry.id);
+      assert.equal(result.result.points[initial.me.id].writeInBonus,1);
+      assert.deepEqual(result.me.authorGuess,{correct:true,author:initial.me.name});
+      assert.equal(result.story,story + '\n\n' + firstEntry.text);
+      assert.ok(result.entries.some(entry=>entry.text.includes('flamingo')));
+      assert.ok(result.entries.every(entry=>entry.changes.length===3));
+      story = result.story;
+    }
+    if (game==='admit') assert.ok(result.result.culprit);
+    if (game==='press') assert.ok(result.entries.every(entry=>entry.text.includes('turnip')));
+    if (game !== 'plot') await action(second,'advance','result',round);
+    if (round < rounds) {
+      await action(first,'ready','result',round);
+      await action(second,'ready','result',round);
+      assert.equal((await state(third)).readyForRound,2);
+      await action(third,'ready','result',round);
+      const next = await state(third);
+      assert.equal(next.phase,'write');
+      assert.equal(next.story,story);
+    }
+  }
+  const final = await state(third);
+  assert.equal(final.phase,'final');
+  if (game==='plot') assert.equal(final.champion,initial.me.name);
   console.log('Verified '+game+' room through final standings, including a game-master handoff.');
 }
 console.log('Verified release '+version+' at '+origin);

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { routeRooms } from './room-api.mjs';
 import { GameError, newRoom, joinRoom, roomAction, roomState, tick } from './room-game.mjs';
+export { InviteDirectory } from './invite-directory.mjs';
 
 export class PartyRoom extends DurableObject {
   constructor(ctx, env) {
@@ -11,6 +12,7 @@ export class PartyRoom extends DurableObject {
   async run({ operation, code, data, token, origin }) {
     const now = Date.now();
     let expireAt;
+    let inviteExpiry;
     try {
       const payload = this.ctx.storage.transactionSync(() => {
         // Unknown room lookups don't create a table or write to storage.
@@ -19,8 +21,19 @@ export class PartyRoom extends DurableObject {
         let room = row ? JSON.parse(row.body) : null;
         if (room?.expiresAt <= now) room = null;
         if (operation === 'create') {
-          if (room) throw new GameError('That room code is in use.');
+          if (room) {
+            if (data.invite && room.invite?.owner === data.invite.owner) {
+              inviteExpiry = room.expiresAt;
+              token = room.invite.creator;
+              return {token,state:roomState(room,token,origin,now)};
+            }
+            throw new GameError('That room code is in use.');
+          }
           ({ room, token } = newRoom(code,data,now));
+          if (data.invite) {
+            room.invite = { ...data.invite, creator: token };
+            inviteExpiry = room.expiresAt;
+          }
           this.sql.exec('CREATE TABLE IF NOT EXISTS room_state (slot INTEGER PRIMARY KEY, body TEXT NOT NULL)');
           expireAt = room.expiresAt;
         } else {
@@ -42,7 +55,7 @@ export class PartyRoom extends DurableObject {
         return operation === 'action' ? {state} : {token,state};
       });
       if (expireAt) await this.ctx.storage.setAlarm(expireAt);
-      return {status:200,payload};
+      return {status:200,payload,inviteExpiry};
     } catch (error) {
       if (error instanceof GameError) return {status:error.status,payload:{error:error.message}};
       throw error;

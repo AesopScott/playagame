@@ -1,7 +1,8 @@
 import { CODE_LETTERS, GameError } from './room-game.mjs';
+import { inviteOwner, invites, shortCode } from './invite.mjs';
 
 const noCache = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-const roomPattern = /^[A-HJ-NP-Z2-9]{5}$/;
+const roomPattern = /^(?:[A-HJ-NP-Z2-9]{5}|[A-HJ-NP-Z2-9]{16})$/;
 const bytesLimit = 16000;
 
 function json(payload,status=200) {
@@ -43,7 +44,7 @@ function makeCode() {
 export async function routeRooms(request, env) {
   const url = new URL(request.url);
   const operation = url.pathname.split('/').at(-1);
-  if (!['create','join','action','state'].includes(operation) || url.pathname !== '/api/' + operation) {
+  if (!['invite','create','join','action','state'].includes(operation) || url.pathname !== '/api/' + operation) {
     return json({error:'Unknown game endpoint.'},404);
   }
   if (request.method !== (operation === 'state' ? 'GET' : 'POST')) {
@@ -53,6 +54,25 @@ export async function routeRooms(request, env) {
     const requestOrigin = request.headers.get('origin');
     if (requestOrigin && requestOrigin !== url.origin) throw new GameError('Open the game on PlayAGame.ai to continue.',403);
     const data = operation === 'state' ? {} : await readRequest(request);
+    if (operation === 'invite' || (operation === 'create' && data.session !== undefined)) {
+      const owner = await inviteOwner(data);
+      if (!owner || (operation === 'create' && data.game === 'gnomes')) {
+        throw new GameError('This game needs a valid browser session.',400);
+      }
+      const directory = invites(env);
+      const invite = await directory.reserve(data.game,owner);
+      if (!invite) throw new GameError('All invite numbers are in use. Try again soon.',503);
+      if (operation === 'invite') return json({...invite,joinUrl:url.origin + '/' + invite.short});
+      if (data.short !== undefined && data.short !== invite.short) {
+        throw new GameError('That invite expired. Share the updated link and try again.',409);
+      }
+      const result = await env.ROOMS.getByName(invite.room).run({
+        operation, code:invite.room, origin:url.origin,
+        data:{game:data.game,name:data.name,rounds:data.rounds,invite:{short:invite.short,owner}}
+      });
+      if (result.status === 200) await directory.activate(invite.room,owner,result.inviteExpiry);
+      return json(result.payload,result.status);
+    }
     if (operation === 'create') {
       for (let attempt = 0; attempt < 4; attempt++) {
         const code = makeCode();
@@ -62,7 +82,13 @@ export async function routeRooms(request, env) {
       throw new GameError('Couldn’t assign a room code. Try again.',503);
     }
     const raw = operation === 'state' ? url.searchParams.get('room') : data.room;
-    const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    let code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    if (operation === 'join' && shortCode.test(code)) {
+      const invite = await invites(env).lookup(code);
+      if (!invite || invite.game === 'gnomes') throw new GameError('That room invite has expired or doesn’t exist.',404);
+      if (!invite.started) throw new GameError('The game master is setting up the room. Try again in a moment.',409);
+      code = invite.room;
+    }
     if (!roomPattern.test(code)) throw new GameError('Enter a valid room code.',400);
     const token = request.headers.get('authorization')?.match(/^Bearer ([\da-f-]{72})$/i)?.[1] ?? '';
     if (operation !== 'join' && !token) throw new GameError('Join this room to see its game.',401);
