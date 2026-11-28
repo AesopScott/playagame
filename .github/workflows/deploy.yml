@@ -13,8 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Check out release
-        uses: actions/checkout@v4
+      - name: Download release source at the exact commit
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" -o "$RUNNER_TEMP/playagame-source.tgz"
+          tar -xzf "$RUNNER_TEMP/playagame-source.tgz" --strip-components=1
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
