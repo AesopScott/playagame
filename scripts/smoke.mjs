@@ -222,19 +222,18 @@ for (const game of ['plot','admit','press']) {
       }
       assert.equal((await state(cabinet[0])).entries.length,0);
       const entryIds = {[reader]:read.entries.find(entry=>entry.own).id};
-      await action(reader,'press-cabinet','press-read',round);
-      await Promise.all(cabinet.map(async token=>{
+      await action(reader,'press-cabinet','press-read',round,{voteTogether:true});
+      await Promise.all(tokens.map(async token=>{
         const ballot = await state(token);
         assert.ok(ballot.entries.every(entry=>!('author' in entry)));
         entryIds[token] = ballot.entries.find(entry=>entry.own).id;
       }));
-      assert.equal((await state(reader)).entries.length,0);
-      await action(reader,'press-vote','press-vote',round,{choice:entryIds[cabinet[0]]},403);
+      await action(reader,'press-vote','press-vote',round,{choice:entryIds[reader]},400);
       await action(cabinet[0],'press-vote','press-vote',round,{choice:entryIds[cabinet[0]]},400);
       const voteFor = token=>({choice:entryIds[token===first ? second : first]});
+      await action(reader,'press-vote','press-vote',round,voteFor(reader));
+      assert.equal((await state(reader)).phase,'press-vote');
       await Promise.all(cabinet.map(token=>action(token,'press-vote','press-vote',round,voteFor(token))));
-      assert.equal((await state(reader)).phase,'press-reader-vote');
-      await action(reader,'press-vote','press-reader-vote',round,voteFor(reader));
       const results = await state(first);
       assert.equal(results.phase,'result');
       assert.equal(results.entries.find(entry=>entry.own).votes,2);
@@ -246,7 +245,7 @@ for (const game of ['plot','admit','press']) {
     assert.equal(final.phase,'final');
     assert.equal(final.press.champion,firstId);
     assert.deepEqual(final.players.map(player=>player.points),[6,3,0]);
-    console.log('Verified Not My President reader rotation, cabinet-first votes, scores, and the finale recording.');
+    console.log('Verified Not My President reader rotation, shared voting, scores, and the finale recording.');
     continue;
   }
   const submission = index => ({replacements:[

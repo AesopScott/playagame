@@ -168,7 +168,13 @@ test('Not My President restricts the edit to three words and saves the reader’
   assert.throws(()=>act(first,'submit',{...edit,word:99}),{status:400});
   assert.throws(()=>act(first,'submit',{...edit,replacement:'two words'}),{status:400});
   assert.throws(()=>act(first,'submit',{...edit,replacement:match[0]}),{status:400});
-  for (const token of [first,second,third]) act(token,'submit',edit);
+  act(first,'submit',edit);
+  const duplicateError = {status:409,message:'Someone already submitted that answer. Try a different word.'};
+  assert.throws(()=>act(second,'submit',edit),duplicateError);
+  assert.throws(()=>act(second,'submit',{...edit,replacement:'KAZOO'}),duplicateError);
+  assert.equal(snapshot(second).me.submitted,false);
+  act(second,'submit',{...edit,replacement:'banjo'});
+  act(third,'submit',{...edit,replacement:'casserole'});
   assert.equal(room.phase,'press-read');
   const entries = snapshot(first).entries;
   const firstEntry = entries.find(entry=>entry.own);
@@ -207,18 +213,24 @@ test('Not My President plays one distinct crisis for every player and reveals th
   const act = (token,action,data={})=>roomAction(room,token,{action,phase:room.phase,round:room.number,...data},2);
   const snapshot = token=>roomState(room,token,'https://playagame.ai',2);
   const titles = new Set();
+  const replacements = ['wombat','tuba','trombone','pancake','banjo','turnip','pudding','casserole','trampoline','popsicle','ukulele','accordion'];
   act(first,'advance');
   for (const reader of tokens) {
     assert.equal(snapshot(reader).press.canRead,true);
     titles.add(snapshot(reader).press.story.title);
     act(reader,'press-open');
-    for (const token of tokens) act(token,'submit',{reaction:0,word:room.scene.reactions[0].targets[0],replacement:'wombat'});
-    act(reader,'press-cabinet');
+    for (const [index, token] of tokens.entries()) {
+      act(token,'submit',{reaction:0,word:room.scene.reactions[0].targets[0],replacement:replacements[index]});
+    }
+    act(reader,'press-cabinet',{voteTogether:true});
+    assert.equal(snapshot(reader).entries.length,tokens.length);
     const ids = Object.fromEntries(Object.entries(room.entries).map(([id,{author}])=>[author,id]));
+    act(reader,'press-vote',{choice:ids[reader===first ? tokens[1] : first]});
+    assert.equal(room.phase,'press-vote');
     for (const token of tokens.filter(token=>token!==reader)) {
       act(token,'press-vote',{choice:ids[token===first ? tokens[1] : first]});
     }
-    act(reader,'press-vote',{choice:ids[reader===first ? tokens[1] : first]});
+    assert.equal(room.phase,'result');
     for (const token of tokens) act(token,'press-ready');
   }
   assert.equal(titles.size,12);
@@ -298,6 +310,9 @@ test('Admit It scores question leaders and awards three points for the culprit a
   ]);
   assert.deepEqual(result.scores[deb],{questionPoints:2,culpritPoints:0});
   assert.equal(snapshot(third).admit.prediction,deb);
+  assert.equal(snapshot(third).admit.culpritReveal,'is the pig thief');
+  const {culpritReveal,...savedScene} = room.scene;
+  assert.equal(roomState({...room,scene:savedScene},third,url,2).admit.culpritReveal,culpritReveal);
 });
 
 test('Admit It gives all twelve players one reading turn and reveals final scores after the last ready-up', () => {
@@ -307,6 +322,7 @@ test('Admit It gives all twelve players one reading turn and reveals final score
   const firstId = room.players[first].id;
   const otherId = room.players[players[1]].id;
   const titles = new Set();
+  const reveals = new Set();
   const act = (token,action,clue,choice) =>
     roomAction(room,token,{action,phase:room.phase,round:room.number,clue,choice},2);
   act(first,'advance');
@@ -324,10 +340,14 @@ test('Admit It gives all twelve players one reading turn and reveals final score
       for (const token of players) act(token,'admit-ready',clue);
     }
     assert.equal(room.phase,'result');
-    assert.equal(Object.hasOwn(roomState(room,first,url,2).players[0],'points'),false);
+    const result = roomState(room,first,url,2);
+    assert.equal(Object.hasOwn(result.players[0],'points'),false);
+    assert.ok(result.admit.culpritReveal);
+    reveals.add(result.admit.culpritReveal);
     for (const token of players) act(token,'admit-ready',2);
   }
   assert.equal(titles.size,12);
+  assert.equal(reveals.size,titles.size);
   const final = roomState(room,first,url,2);
   assert.equal(final.phase,'final');
   assert.equal(final.admit.champion,firstId);

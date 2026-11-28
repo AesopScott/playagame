@@ -174,7 +174,7 @@ function nextScoredRound(room, gameState, now) {
   else finishScoredGame(room,gameState);
 }
 
-function actPress(room, token, {action,choice}, now) {
+function actPress(room, token, {action,choice,voteTogether}, now) {
   if (!room.pressCabinet || !room.press) throw new GameError('That action isn’t available.',403);
   const reader = roundReader(room);
   const count = Object.keys(room.players).length;
@@ -183,9 +183,11 @@ function actPress(room, token, {action,choice}, now) {
     room.phase = 'press-write';
   } else if (action === 'press-cabinet' && room.phase === 'press-read') {
     if (token !== reader) throw new GameError('Only the reader can open the cabinet vote.',403);
+    // A round leader on an older page still needs the separate reader ballot.
+    room.press.voteTogether = voteTogether === true;
     room.phase = 'press-vote';
   } else if (action === 'press-vote' && ['press-vote','press-reader-vote'].includes(room.phase)) {
-    if ((token === reader) !== (room.phase === 'press-reader-vote')) {
+    if (!room.press.voteTogether && (token === reader) !== (room.phase === 'press-reader-vote')) {
       throw new GameError('The cabinet votes first, then the reader votes.',403);
     }
     if (Object.hasOwn(room.votes,token)) throw new GameError('Your vote is already locked.');
@@ -193,13 +195,14 @@ function actPress(room, token, {action,choice}, now) {
       throw new GameError('Vote for another player’s solution.',400);
     }
     room.votes[token] = choice;
-    if (token === reader) {
+    const votes = Object.keys(room.votes).length;
+    if (votes === count) {
       const counts = Object.fromEntries(room.order.map(id => [id,0]));
       for (const id of Object.values(room.votes)) counts[id]++;
       for (const id of room.order) room.players[room.entries[id].author].points += counts[id];
       room.result = {counts};
       room.phase = 'result';
-    } else if (Object.keys(room.votes).length === count - 1) {
+    } else if (!room.press.voteTogether && votes === count - 1) {
       room.phase = 'press-reader-vote';
     }
   } else if (action === 'press-ready' && room.phase === 'result') {
@@ -436,6 +439,10 @@ function submit(room, token, data, now) {
   let entry;
   if (room.game === 'press') {
     entry = editReaction(room,data);
+    const answer = normalized(entry.text);
+    if (Object.values(room.entries).some(other => normalized(other.text) === answer)) {
+      throw new GameError('Someone already submitted that answer. Try a different word.');
+    }
   } else if (room.game === 'plot' && room.players[token].plotDraft) {
     entry = editPlotDraft(room.players[token].plotDraft,data.replacements);
   } else {
@@ -636,6 +643,7 @@ function admitState(room, token) {
       break;
     case 'result':
       info.prediction = predictions[token];
+      info.culpritReveal = room.scene.culpritReveal ?? admitCases.find(item => item.title === title)?.culpritReveal;
       if (room.departed) {
         const people = [...Object.values(room.players),...Object.values(room.departed)];
         info.culpritName = people.find(player => player.id === room.result.culpritId)?.name;
@@ -693,8 +701,8 @@ export function roomState(room, token, origin, now) {
   if (room.press) {
     const reader = roundReader(room);
     const canRead = reader === token;
-    const {ready,champion,finalTie} = room.press;
-    press = {reader:member(room,reader)?.name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
+    const {ready,champion,finalTie,voteTogether} = room.press;
+    press = {reader:member(room,reader)?.name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length,voteTogether:voteTogether ?? false};
     if (room.phase === 'press-story' && (canRead || room.remote)) {
       const {title,place,president,country,report} = room.scene;
       press.story = {title,place,president,country,report};
@@ -706,7 +714,7 @@ export function roomState(room, token, origin, now) {
     }
     showEntries = room.phase === 'result' || (room.phase === 'press-read' && (canRead || room.remote)) ||
       (canRead && room.phase === 'press-reader-vote') ||
-      (!canRead && room.phase === 'press-vote');
+      (room.phase === 'press-vote' && (voteTogether || !canRead));
   }
   const entries = (showEntries ? room.order : []).map((id,i) => {
     const entry = room.entries[id];
