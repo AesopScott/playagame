@@ -50,6 +50,111 @@ test('reaction edits validate the selected word and preserve everything else',()
   assert.equal(Object.values(room.entries)[0].text,original.slice(0,first.index)+'casserole'+original.slice(first.index+first[0].length));
 });
 
+test('Admit It scores question leaders and awards three points for the culprit after a tied tally', () => {
+  const url = 'https://playagame.ai';
+  const {room,token:first} = newRoom('ABCDE',{game:'admit',rounds:6,name:'Scott'},0);
+  assert.equal(room.rounds,1);
+  const second = joinRoom(room,'Kevin');
+  const third = joinRoom(room,'Deb');
+  const tokens = [first,second,third];
+  const [scott,kevin,deb] = tokens.map(token=>room.players[token].id);
+  assert.equal(room.rounds,3);
+  roomAction(room,first,{action:'advance',phase:'lobby',round:0},1);
+  const snapshot = token => roomState(room,token,url,2);
+  const act = (token,action,clue,choice) =>
+    roomAction(room,token,{action,phase:room.phase,round:room.number,clue,choice},2);
+  assert.equal(snapshot(first).admit.story.title,'The Mayor’s Prize Pig');
+  assert.equal(snapshot(second).admit.story,undefined);
+  assert.throws(()=>act(second,'admit-open',0),{status:403});
+  const votes = [[scott,scott,scott],[scott,kevin,kevin],[kevin,kevin,deb]];
+  for (let clue=0; clue<votes.length; clue++) {
+    act(first,'admit-open',Math.max(0,clue-1));
+    assert.equal(snapshot(first).admit.clue,clue);
+    assert.throws(()=>act(first,'admit-pick',clue,'missing'),{status:400});
+    act(first,'admit-pick',clue,votes[clue][0]);
+    assert.throws(()=>act(first,'admit-pick',clue,scott),{status:409});
+    assert.equal(snapshot(second).admit.choice,undefined);
+    assert.throws(()=>act(first,'admit-open',clue),{status:409});
+    act(second,'admit-pick',clue,votes[clue][1]);
+    act(third,'admit-pick',clue,votes[clue][2]);
+  }
+  assert.equal(tick(room,100_000),false);
+  assert.equal(snapshot(first).phase,'admit-accusation');
+  act(first,'admit-accuse',2,deb);
+  assert.equal(snapshot(first).admit.prediction,deb);
+  assert.equal(snapshot(second).admit.prediction,undefined);
+  act(first,'admit-undo',2);
+  assert.equal(snapshot(first).admit.prediction,undefined);
+  act(first,'admit-accuse',2,scott);
+  act(second,'admit-accuse',2,kevin);
+  assert.equal(snapshot(first).result,null);
+  act(third,'admit-accuse',2,deb);
+
+  const tallies = [{[scott]:3,[kevin]:0,[deb]:0},{[scott]:1,[kevin]:2,[deb]:0},{[scott]:0,[kevin]:2,[deb]:1}];
+  for (let clue=0; clue<tallies.length; clue++) {
+    assert.equal(snapshot(first).phase,'admit-reveal');
+    assert.equal(snapshot(first).result,null);
+    assert.deepEqual(snapshot(first).admit.tallies,tallies[clue]);
+    assert.throws(()=>act(first,'admit-undo',clue),{status:409});
+    assert.throws(()=>act(first,'admit-ready',clue-1),{status:409});
+    act(first,'admit-ready',clue);
+    act(first,'admit-ready',clue);
+    act(second,'admit-ready',clue);
+    assert.equal(snapshot(third).admit.count,2);
+    assert.equal(snapshot(third).admit.clue,clue);
+    act(third,'admit-ready',clue);
+  }
+  const {result,phase} = snapshot(third);
+  assert.equal(phase,'result');
+  assert.deepEqual(result.tallies,{[scott]:[3,1,0],[kevin]:[0,2,2],[deb]:[0,0,1]});
+  assert.deepEqual(result.questionLeaders,[[scott],[kevin],[kevin]]);
+  assert.equal(result.tied,true);
+  assert.ok([scott,kevin].includes(result.culpritId));
+  assert.deepEqual(result.correct,[result.culpritId]);
+  assert.deepEqual(tokens.map(token=>room.players[token].points),[
+    2 + (result.culpritId === scott ? 3 : 0),
+    3 + (result.culpritId === kevin ? 3 : 0),
+    2
+  ]);
+  assert.deepEqual(result.scores[deb],{questionPoints:2,culpritPoints:0});
+  assert.equal(snapshot(third).admit.prediction,deb);
+});
+
+test('Admit It gives all twelve players one reading turn and reveals final scores after the last ready-up', () => {
+  const url = 'https://playagame.ai';
+  const {room,token:first} = newRoom('ABCDE',{game:'admit',rounds:1,name:'Player 1'},0);
+  const players = [first,...Array.from({length:11},(_,index)=>joinRoom(room,'Player ' + (index+2)))];
+  const firstId = room.players[first].id;
+  const otherId = room.players[players[1]].id;
+  const titles = new Set();
+  const act = (token,action,clue,choice) =>
+    roomAction(room,token,{action,phase:room.phase,round:room.number,clue,choice},2);
+  act(first,'advance');
+  for (const [index,reader] of players.entries()) {
+    assert.equal(room.number,index+1);
+    assert.equal(room.phase,'admit-story');
+    assert.equal(roomState(room,reader,url,2).admit.canRead,true);
+    titles.add(roomState(room,reader,url,2).admit.story.title);
+    for (let clue=0; clue<3; clue++) {
+      act(reader,'admit-open',Math.max(0,clue-1));
+      for (const token of players) act(token,'admit-pick',clue,firstId);
+    }
+    for (const token of players) act(token,'admit-accuse',2,token === first ? firstId : otherId);
+    for (let clue=0; clue<3; clue++) {
+      for (const token of players) act(token,'admit-ready',clue);
+    }
+    assert.equal(room.phase,'result');
+    assert.equal(Object.hasOwn(roomState(room,first,url,2).players[0],'points'),false);
+    for (const token of players) act(token,'admit-ready',2);
+  }
+  assert.equal(titles.size,12);
+  const final = roomState(room,first,url,2);
+  assert.equal(final.phase,'final');
+  assert.equal(final.admit.champion,firstId);
+  assert.equal(final.players[0].points,72);
+  assert.ok(final.players.slice(1).every(player=>player.points===36));
+});
+
 test('Lost the Plot submits three replacements and carries the winning passage forward', () => {
   const url = 'https://playagame.ai';
   const {room,token:first}=newRoom('ABCDE',{game:'plot',rounds:3,name:'Ames'},0);

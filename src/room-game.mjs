@@ -1,4 +1,5 @@
 import decks from './party-scenarios.json' with { type: 'json' };
+import admitCases from './admit-cases.json' with { type: 'json' };
 import { plotDrafts } from './plot-drafts.mjs';
 
 const TITLES = { plot: 'Lost the Plot', admit: 'Admit It', press: 'Not My President' };
@@ -10,6 +11,7 @@ const STORIES = [
   ['The Supermarket in the Deep End', 'At the grand opening of the town swimming pool, the lifeguard pulled the plug by mistake. The water drained away, revealing a fully stocked supermarket at the bottom. The cashier looked up and yelled, “Finally. Somebody can cover my break.”']
 ];
 const PLOT_ROUNDS = 5;
+const MAX_PLAYERS = 12;
 const SUDDEN_DEATH_OPENING = 'At midnight, the lost-and-found bin rang like a telephone. The janitor answered it. A voice said, “We’d like our moon back.”';
 const TRAITS = [[0,0], [0,1], [1,0], [0,2], [2,0], [1,2], [2,1], [2,2], [3,1], [1,3], [3,2], [2,3]];
 const words = /\p{L}+(?:[’'-]\p{L}+)*/gu;
@@ -41,11 +43,13 @@ export function newRoom(code, {game, rounds, name}, now) {
     throw new GameError('Choose a game and a valid number of rounds.', 400);
   }
   if (game === 'plot') rounds = PLOT_ROUNDS;
+  if (game === 'admit') rounds = 1;
   const [storyTitle, originalStory] = game === 'plot' ? shuffle(STORIES)[0] : [null, null];
   const room = {
     code, game, rounds, storyTitle, originalStory, story: originalStory, history: [],
     players: {}, master: null, phase: 'lobby', number: 0, deadline: null,
-    deck: game === 'plot' ? [] : shuffle(decks[game]).slice(0,rounds),
+    admitGroupVote: game === 'admit',
+    deck: game === 'admit' ? admitCases : shuffle(decks[game] ?? []).slice(0,rounds),
     scene: null, culprit: null, dossiers: [], entries: {}, order: [], votes: {}, result: null,
     expiresAt: now + ROOM_LIFETIME
   };
@@ -54,7 +58,7 @@ export function newRoom(code, {game, rounds, name}, now) {
 
 export function joinRoom(room, value) {
   if (room.phase !== 'lobby') throw new GameError('That game has already started.');
-  if (Object.keys(room.players).length >= 12) throw new GameError('This room is full.');
+  if (Object.keys(room.players).length >= MAX_PLAYERS) throw new GameError('This room is full.');
   const name = typeof value === 'string' ? value.trim().normalize('NFC') : '';
   if (!name || Array.from(name).length > 24) throw new GameError('Enter a name between 1 and 24 characters.',400);
   if (Object.values(room.players).some(player => normalized(player.name) === normalized(name))) {
@@ -62,6 +66,7 @@ export function joinRoom(room, value) {
   }
   const token = crypto.randomUUID() + crypto.randomUUID();
   room.players[token] = { name, id: publicId(), points: 0, deductions: 0 };
+  if (room.admitGroupVote) room.rounds = Object.keys(room.players).length;
   room.master ??= token;
   return token;
 }
@@ -72,7 +77,10 @@ function startRound(room, now) {
   room.votes = {};
   room.order = [];
   room.result = null;
-  if (room.game === 'plot') {
+  if (room.admitGroupVote) {
+    room.scene = room.deck[room.number - 1];
+    room.admit = {clue:0, ballots:room.scene.traits.map(() => ({})), predictions:{}, ready:{}};
+  } else if (room.game === 'plot') {
     room.plotReadAloud = true;
     room.roundReady = {};
     room.plotDeck ??= shuffle(plotDrafts);
@@ -84,7 +92,7 @@ function startRound(room, now) {
     });
   } else {
     room.scene = room.deck[room.number - 1];
-    if (room.game === 'admit') {
+    if (room.game === 'admit' && !room.admitGroupVote) {
       const rank = shuffle(Object.keys(room.players));
       room.culprit = rank[0];
       room.dossiers = Object.entries(room.players).map(([token,player]) => ({
@@ -93,8 +101,96 @@ function startRound(room, now) {
       }));
     }
   }
-  room.phase = 'write';
-  room.deadline = room.plotReadAloud ? null : now + 90_000;
+  room.phase = room.admitGroupVote ? 'admit-story' : 'write';
+  room.deadline = room.plotReadAloud || room.admitGroupVote ? null : now + 90_000;
+}
+
+function tallyAdmit(room) {
+  const players = Object.values(room.players);
+  const {ballots,predictions} = room.admit;
+  const tallies = Object.fromEntries(players.map(({id}) => [id,room.scene.traits.map(() => 0)]));
+  ballots.forEach((ballot,index) => {
+    for (const id of Object.values(ballot)) tallies[id][index]++;
+  });
+  const totals = players.map(({id}) => ({id,total:tallies[id].reduce((sum,count) => sum + count,0)}));
+  const highScore = Math.max(...totals.map(({total}) => total));
+  const leaders = totals.filter(({total}) => total === highScore);
+  const culpritId = shuffle(leaders)[0].id;
+  const questionLeaders = room.scene.traits.map((_,index) => {
+    const mostVotes = Math.max(...players.map(({id}) => tallies[id][index]));
+    return players.filter(({id}) => tallies[id][index] === mostVotes).map(({id}) => id);
+  });
+  const correct = [];
+  const scores = {};
+  for (const [token,prediction] of Object.entries(predictions)) {
+    const player = room.players[token];
+    const questionPoints = ballots.filter((ballot,index) => questionLeaders[index].includes(ballot[token])).length;
+    const culpritPoints = prediction === culpritId ? 3 : 0;
+    if (culpritPoints) correct.push(player.id);
+    scores[player.id] = {questionPoints,culpritPoints};
+  }
+  room.result = {culpritId,tallies,questionLeaders,correct,scores,tied:leaders.length > 1};
+  room.admit.clue = 0;
+  room.phase = 'admit-reveal';
+}
+
+function roundReader(room) {
+  const players = Object.keys(room.players);
+  return players[(room.number - 1) % players.length];
+}
+
+function actAdmit(room, token, {action, clue, choice}, now) {
+  if (!room.admitGroupVote || !room.admit) throw new GameError('That action isn’t available.',403);
+  const session = room.admit;
+  if (clue !== session.clue) throw new GameError('That clue has moved on.');
+  const players = Object.values(room.players);
+  const complete = picks => Object.keys(picks).length === players.length;
+  const lastClue = session.clue === room.scene.traits.length - 1;
+  const canPick = players.some(player => player.id === choice);
+
+  if (action === 'admit-open' && ['admit-story','admit-clue-ready'].includes(room.phase)) {
+    if (token !== roundReader(room)) throw new GameError('Only this round’s reader can open the next clue.',403);
+    if (room.phase === 'admit-clue-ready') session.clue++;
+    room.phase = 'admit-vote';
+  } else if (action === 'admit-pick' && room.phase === 'admit-vote') {
+    const ballot = session.ballots[session.clue];
+    if (!canPick) throw new GameError('Choose a player for this question.',400);
+    if (Object.hasOwn(ballot,token)) throw new GameError('Your vote is already locked.');
+    ballot[token] = choice;
+    if (complete(ballot)) room.phase = lastClue ? 'admit-accusation' : 'admit-clue-ready';
+  } else if (action === 'admit-accuse' && room.phase === 'admit-accusation') {
+    if (!canPick) throw new GameError('Choose who you think will get the most votes.',400);
+    if (Object.hasOwn(session.predictions,token)) throw new GameError('Undo your accusation before changing it.');
+    session.predictions[token] = choice;
+    if (complete(session.predictions)) tallyAdmit(room);
+  } else if (action === 'admit-undo' && room.phase === 'admit-accusation') {
+    delete session.predictions[token];
+  } else if (action === 'admit-ready' && ['admit-reveal','result'].includes(room.phase)) {
+    session.ready[token] = true;
+    if (!complete(session.ready)) return;
+    session.ready = {};
+    if (room.phase === 'admit-reveal') {
+      if (lastClue) {
+        for (const player of players) {
+          const {questionPoints,culpritPoints} = room.result.scores[player.id];
+          player.points += questionPoints + culpritPoints;
+        }
+        room.phase = 'result';
+      } else {
+        session.clue++;
+      }
+    } else if (room.number < room.rounds) {
+      startRound(room,now);
+    } else {
+      const highScore = Math.max(...players.map(player => player.points));
+      const leaders = players.filter(player => player.points === highScore);
+      session.champion = shuffle(leaders)[0].id;
+      session.finalTie = leaders.length > 1;
+      room.phase = 'final';
+    }
+  } else {
+    throw new GameError('That action isn’t available at this stage.');
+  }
 }
 
 function reveal(room) {
@@ -154,13 +250,8 @@ function openVote(room, now) {
   }
 }
 
-function plotReader(room) {
-  const players = Object.keys(room.players);
-  return players[(room.number - 1) % players.length];
-}
-
 function readResponse(room, token, {action, response}) {
-  if (room.phase !== 'read' || token !== plotReader(room)) {
+  if (room.phase !== 'read' || token !== roundReader(room)) {
     throw new GameError('Only this round’s reader can do that.',403);
   }
   if (response !== room.readIndex) throw new GameError('That response has moved on.');
@@ -324,6 +415,7 @@ export function roomAction(room, token, data, now) {
   if (data.phase !== room.phase || data.round !== room.number) throw new GameError('The round has moved on. The screen will refresh.');
   switch (action) {
     case 'advance':
+      if (room.admitGroupVote && room.phase !== 'lobby') throw new GameError('Admit It moves on when the players are ready.');
       if (room.plotReadAloud && room.phase === 'result') throw new GameError('The next round starts when everyone is ready.');
       advance(room,now);
       break;
@@ -333,16 +425,60 @@ export function roomAction(room, token, data, now) {
     case 'read-next':
     case 'read-back':
     case 'open-ballot': readResponse(room,token,data); break;
+    case 'admit-open':
+    case 'admit-pick':
+    case 'admit-accuse':
+    case 'admit-undo':
+    case 'admit-ready': actAdmit(room,token,data,now); break;
     default: throw new GameError('That action isn’t available.',403);
   }
+}
+
+function admitState(room, token) {
+  const {clue,ballots,predictions,ready,champion,finalTie} = room.admit;
+  const {title,place,report,traits,predictionPrompt} = room.scene;
+  const reader = roundReader(room);
+  const info = {
+    clue, reader:room.players[reader].name, canRead:reader === token,
+    count:Object.keys(ready).length, ready:Object.hasOwn(ready,token)
+  };
+  switch (room.phase) {
+    case 'admit-story':
+      if (info.canRead) info.story = {title,place,report};
+      break;
+    case 'admit-vote':
+      info.question = traits[clue];
+      info.count = Object.keys(ballots[clue]).length;
+      info.choice = ballots[clue][token];
+      break;
+    case 'admit-accusation':
+      info.prompt = predictionPrompt;
+      info.count = Object.keys(predictions).length;
+      info.prediction = predictions[token];
+      break;
+    case 'admit-reveal':
+      info.question = traits[clue];
+      info.tallies = Object.fromEntries(Object.entries(room.result.tallies).map(([id,votes]) => [id,votes[clue]]));
+      info.leaders = room.result.questionLeaders[clue];
+      break;
+    case 'result':
+      info.prediction = predictions[token];
+      break;
+    case 'final':
+      info.champion = champion;
+      info.finalTie = finalTie;
+      break;
+  }
+  return info;
 }
 
 export function roomState(room, token, origin, now) {
   const revealed = ['result','final'].includes(room.phase);
   const player = room.players[token];
+  const ownEntry = Object.values(room.entries).find(entry => entry.author === token);
   const me = {
     name: player.name, id: player.id,
-    submitted: Object.values(room.entries).some(entry => entry.author === token),
+    submitted: Boolean(ownEntry),
     voted: Object.hasOwn(room.votes,token),
     roundReady: Object.hasOwn(room.roundReady ?? {},token)
   };
@@ -350,18 +486,18 @@ export function roomState(room, token, origin, now) {
     me.task = player.task;
     me.plotDraft = player.plotDraft;
   }
-  if (room.phase === 'write' && room.game === 'admit') {
+  if (room.phase === 'write' && room.game === 'admit' && !room.admitGroupVote) {
     me.task = token === room.culprit ? 'You did it. Confess or accuse someone else.' : 'You didn’t do it. Follow the clues, or make a funny false confession.';
   }
   let scene = null;
-  if (room.scene) {
+  if (room.scene && !room.admitGroupVote) {
     const {title, place, report, president, country, reactions, fields, clues, prompt, reveal: ending} = room.scene;
     scene = room.game === 'press' ? {title,place,report,president,country,reactions} :
       {title,place,report,clues,prompt,fields:fields.map(field=>field[0]),dossiers:room.dossiers,reveal:revealed ? ending : undefined};
   }
   let reading = null;
   if (room.phase === 'read') {
-    const reader = plotReader(room);
+    const reader = roundReader(room);
     reading = {active:reader === token};
     if (reading.active) {
       reading.index = room.readIndex;
@@ -390,12 +526,15 @@ export function roomState(room, token, origin, now) {
     timeLeft:room.deadline === null ? null : Math.max(0,Math.ceil((room.deadline-now)/1000)),
     ready:Object.keys(room.entries).length, voted:Object.keys(room.votes).length,
     readyForRound:Object.keys(room.roundReady ?? {}).length,
-    me, scene, entries, result:room.result, reading, plotReadAloud:room.plotReadAloud ?? false,
+    me, scene, entries, result:room.admitGroupVote && !revealed ? null : room.result, reading, plotReadAloud:room.plotReadAloud ?? false,
+    admitGroupVote:room.admitGroupVote ?? false,
+    admit:room.admit ? admitState(room,token) : null,
     story:room.phase === 'final' ? room.completedStory ?? room.story : room.story,
     next:room.phase === 'result' ? afterRound(room) : null,
     suddenDeath:room.game === 'plot' && room.number > room.rounds,
     champion:room.phase === 'final' && room.game === 'plot' ? plotChampion(room) : null,
-    players:Object.values(room.players).map(({id,name,points,deductions})=>({id,name,points,deductions})),
+    players:Object.values(room.players).map(({id,name,points,deductions})=>room.admitGroupVote && room.phase !== 'final'
+      ? {id,name} : {id,name,points,deductions}),
     joinUrl:origin + (room.invite ? '/' + room.invite.short : '/room/?room=' + room.code),
     storyTitle:room.phase === 'final' ? room.storyTitle : null,
     history:room.phase === 'final' ? room.history : [],
