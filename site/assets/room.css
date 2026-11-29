@@ -14,6 +14,7 @@
 .master-tools > summary, .master-transfer > summary { cursor: pointer; padding-block: 5px; font-weight: 750; }
 .master-tools > .stack, .master-transfer > form { margin-top: 10px; }
 .room-count { font-size: clamp(1.3rem, 3vw, 2.05rem); font-weight: 800; }
+.room-update { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; margin-top:16px; }
 .room-clock { display: block; color: var(--accent); font-size: clamp(1.7rem, 6vw, 4.1rem); line-height: 1; margin-top: 5px; font-variant-numeric: tabular-nums; }
 .room-words { display: flex; gap: 6px; flex-wrap: wrap; }
 .room-words .word { margin: 0; }

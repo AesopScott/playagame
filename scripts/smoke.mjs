@@ -340,6 +340,7 @@ for (const game of ['plot','admit','press','pitch']) {
       const {replacements} = submission(0);
       const {state:submitted} = await action(first,'submit','write',round,{replacements});
       assert.match(submitted.me.plotSubmission.text,/a suspicious flamingo/);
+      assert.equal(submitted.me.plotSubmission.undoRemainingMs,45000);
       assert.equal((await state(second)).me.plotSubmission,undefined);
       const {state:reopened} = await action(first,'plot-undo','write',round,{entry:submitted.me.plotSubmission.id});
       assert.equal(reopened.ready,0);

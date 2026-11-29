@@ -13,6 +13,7 @@ const STORIES = [
   ['The Supermarket in the Deep End', 'At the grand opening of the town swimming pool, the lifeguard pulled the plug by mistake. The water drained away, revealing a fully stocked supermarket at the bottom. The cashier looked up and yelled, “Finally. Somebody can cover my break.”']
 ];
 const PLOT_ROUNDS = 5;
+const PLOT_UNDO_WINDOW = 45_000;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
 const SUDDEN_DEATH_OPENING = 'At midnight, the lost-and-found bin rang like a telephone. The janitor answered it. A voice said, “We’d like our moon back.”';
@@ -102,6 +103,7 @@ function startRound(room, now, restart = false) {
     room.scene = room.deck[room.number - 1];
     room.admit = {clue:0, ballots:room.scene.traits.map(() => ({})), predictions:{}, ready:{}};
   } else if (room.game === 'plot') {
+    delete room.plotUndoUntil;
     if (!restart && room.plotReader) {
       const players = Object.keys(room.players);
       room.plotReader = players[(players.indexOf(room.plotReader) + 1) % players.length];
@@ -263,7 +265,11 @@ function actAdmit(room, token, {action, clue, choice}, now) {
   if (action === 'admit-open' && ['admit-story','admit-clue-ready'].includes(room.phase)) {
     if (token !== roundReader(room)) throw new GameError('Only this round’s reader can open the next clue.',403);
     if (room.phase === 'admit-clue-ready') session.clue++;
-    room.phase = 'admit-vote';
+    room.phase = complete(session.ballots[session.clue]) ? 'admit-clue-ready' : 'admit-vote';
+  } else if (action === 'admit-back-to-story' && clue === 0 && ['admit-vote','admit-clue-ready'].includes(room.phase)) {
+    if (token !== roundReader(room)) throw new GameError('Only this round’s reader can return to the story.',403);
+    room.phase = 'admit-story';
+    room.revision = (room.revision ?? 0) + 1;
   } else if (action === 'admit-pick' && room.phase === 'admit-vote') {
     const ballot = session.ballots[session.clue];
     if (!canPick) throw new GameError('Choose a player for this question.',400);
@@ -374,6 +380,11 @@ function readResponse(room, token, {action, response}) {
 }
 
 export function tick(room, now) {
+  // Start the window for an already-open round saved before timed Undo existed.
+  if (room.plotReadAloud && room.phase === 'write' && room.plotUndoUntil === undefined && Object.keys(room.entries).length) {
+    room.plotUndoUntil = now + PLOT_UNDO_WINDOW;
+    return true;
+  }
   if (room.deadline === null || now < room.deadline) return false;
   if (room.phase === 'write') openVote(room, now);
   if (room.phase === 'vote' && now >= room.deadline) reveal(room);
@@ -470,8 +481,9 @@ function editPlotDraft(draft, replacements) {
   return {text,changes,plotBeat:true,writeIns,answers};
 }
 
-function undoPlotSubmission(room, token, id) {
+function undoPlotSubmission(room, token, id, now) {
   if (!room.plotReadAloud || room.phase !== 'write') throw new GameError('The responses are already locked.');
+  if (now >= room.plotUndoUntil) throw new GameError('The 45-second Undo window has closed.');
   if (!Object.hasOwn(room.entries,id)) {
     if (Object.values(room.entries).some(entry => entry.author === token)) throw new GameError('That response has changed.');
     return;
@@ -551,6 +563,7 @@ function submit(room, token, data, now) {
     }
   }
   room.entries[publicId()] = { author: token, ...entry };
+  if (room.plotReadAloud) room.plotUndoUntil ??= now + PLOT_UNDO_WINDOW;
   if (Object.keys(room.entries).length === Object.keys(room.players).length) {
     if (room.pitch) {
       room.order = shuffle(Object.keys(room.entries));
@@ -697,13 +710,14 @@ export function roomAction(room, token, data, now) {
       advance(room,now);
       break;
     case 'submit': submit(room,token,data,now); break;
-    case 'plot-undo': undoPlotSubmission(room,token,data.entry); break;
+    case 'plot-undo': undoPlotSubmission(room,token,data.entry,now); break;
     case 'vote': vote(room,token,data); break;
     case 'ready': readyForRound(room,token,now); break;
     case 'read-next':
     case 'read-back':
     case 'open-ballot': readResponse(room,token,data); break;
     case 'admit-open':
+    case 'admit-back-to-story':
     case 'admit-pick':
     case 'admit-accuse':
     case 'admit-undo':
@@ -778,7 +792,8 @@ export function roomState(room, token, origin, now) {
     me.task = player.task;
     me.plotDraft = player.plotDraft;
     if (room.plotReadAloud) {
-      if (ownEntry) me.plotSubmission = {id:ownEntryId,text:ownEntry.text,changes:ownEntry.changes};
+      if (ownEntry) me.plotSubmission = {id:ownEntryId,text:ownEntry.text,changes:ownEntry.changes,
+        undoRemainingMs:Math.max(0,(room.plotUndoUntil ?? now) - now)};
       else me.plotAnswers = player.plotAnswers;
     }
   }
