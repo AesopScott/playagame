@@ -38,5 +38,5 @@ await Promise.all(roomPages.map(async page => {
 }));
 const roomScript = join(out,'assets','room.js');
 const script = await readFile(roomScript,'utf8');
-await writeFile(roomScript,script.replace("'./browser-session.mjs'",`'./browser-session.mjs?v=${release}'`));
+await writeFile(roomScript,script.replace(/'(\.\/(?:browser-session|write-in)\.mjs)'/g,(_,asset) => `'${asset}?v=${release}'`));
 await writeFile(join(out, 'version.json'), JSON.stringify({version}) + '\n');
