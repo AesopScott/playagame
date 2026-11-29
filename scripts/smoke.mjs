@@ -130,6 +130,11 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.equal(new Set(drafts.map(item=>item.me.task)).size,3);
     assert.ok(drafts.every(item=>item.me.plotDraft.edits.length===3 &&
       item.me.plotDraft.edits.every(edit=>edit.options.length===4)));
+    for (const name of ['plot-wait','plot-reveal']) {
+      const music = await fetch(origin + '/assets/' + name + '.mp3',{method:'HEAD',signal:AbortSignal.timeout(6500)});
+      assert.ok(music.ok);
+      assert.match(music.headers.get('content-type'),/^audio\/mpeg/);
+    }
   }
   if (game==='admit') {
     const [scott,kevin,deb] = drafts.map(item=>item.me.id);
@@ -211,8 +216,9 @@ for (const game of ['plot','admit','press','pitch']) {
       const {reactions} = (await state(reader)).press;
       assert.equal(reactions.length,4);
       assert.ok(reactions.every(line=>line.targets.length===3));
-      const edits = tokens.map((_,i)=>({reaction:i,word:reactions[i].targets[0],replacement:'turnip'}));
-      await action(first,'submit','press-write',round,{...edits[0],replacement:'two words'},400);
+      const replacement = 'a turnip-shaped suitcase';
+      const edits = tokens.map((_,i)=>({reaction:i,word:reactions[i].targets[0],replacement}));
+      await action(first,'submit','press-write',round,{...edits[0],replacement:' '},400);
       await Promise.all(tokens.map((token,i)=>action(token,'submit','press-write',round,edits[i])));
       const read = await state(reader);
       assert.equal(read.entries.length,3);
@@ -239,7 +245,8 @@ for (const game of ['plot','admit','press','pitch']) {
       const results = await state(first);
       assert.equal(results.phase,'result');
       assert.equal(results.entries.find(entry=>entry.own).votes,2);
-      assert.ok(results.entries.every(entry=>entry.text.includes('turnip') && entry.author && entry.change?.length===2));
+      assert.ok(results.entries.every(({text,author,change})=>
+        author && change?.length===2 && text.slice(change[0],change[0]+change[1])===replacement));
       await Promise.all(tokens.map(token=>action(token,'press-ready','result',round)));
     }
     assert.equal(titles.size,tokens.length);
@@ -324,11 +331,21 @@ for (const game of ['plot','admit','press','pitch']) {
     continue;
   }
   const submission = index => ({replacements:[
-    index === 0 ? {choice:'custom',customWord:'flamingo'} : {choice:String(index)},
+    index === 0 ? {choice:'custom',customWord:'a suspicious flamingo'} : {choice:String(index)},
     {choice:'0'},{choice:'1'}
   ]});
   let story = drafts[0].story;
   for (let round=1; round<=rounds; round++) {
+    if (round===1) {
+      const {replacements} = submission(0);
+      const {state:submitted} = await action(first,'submit','write',round,{replacements});
+      assert.match(submitted.me.plotSubmission.text,/a suspicious flamingo/);
+      assert.equal((await state(second)).me.plotSubmission,undefined);
+      const {state:reopened} = await action(first,'plot-undo','write',round,{entry:submitted.me.plotSubmission.id});
+      assert.equal(reopened.ready,0);
+      assert.equal(reopened.me.submitted,false);
+      assert.deepEqual(reopened.me.plotAnswers,replacements);
+    }
     await Promise.all(tokens.map((token,index)=>action(token,'submit','write',round,submission(index))));
     if (game==='plot') {
       const reader = tokens[(round-1)%tokens.length];
@@ -368,7 +385,7 @@ for (const game of ['plot','admit','press','pitch']) {
       assert.equal(result.result.points[initial.me.id].writeInBonus,1);
       assert.deepEqual(result.me.authorGuess,{correct:true,author:initial.me.name});
       assert.equal(result.story,story + '\n\n' + firstEntry.text);
-      assert.ok(result.entries.some(entry=>entry.text.includes('flamingo')));
+      assert.ok(result.entries.some(entry=>entry.text.includes('a suspicious flamingo')));
       assert.ok(result.entries.every(entry=>entry.changes.length===3));
       story = result.story;
     }

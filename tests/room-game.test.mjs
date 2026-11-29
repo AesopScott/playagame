@@ -132,12 +132,12 @@ test('legacy reaction edits validate the selected word and preserve everything e
   const original=room.scene.reactions[0];
   const first=original.match(/\p{L}+/u);
   const action={action:'submit',phase:'write',round:1,reaction:0,word:0};
-  assert.throws(()=>roomAction(room,token,{...action,replacement:'two words'},2),{status:400});
-  roomAction(room,token,{...action,replacement:'casserole'},2);
-  assert.equal(Object.values(room.entries)[0].text,original.slice(0,first.index)+'casserole'+original.slice(first.index+first[0].length));
+  assert.throws(()=>roomAction(room,token,{...action,replacement:'  '},2),{status:400});
+  roomAction(room,token,{...action,replacement:'  casserole   delivery  '},2);
+  assert.equal(Object.values(room.entries)[0].text,original.slice(0,first.index)+'casserole delivery'+original.slice(first.index+first[0].length));
 });
 
-test('Not My President restricts the edit to three words and saves the reader’s vote for last', () => {
+test('Not My President replaces one marked word with a phrase and supports existing cabinet-first ballots', () => {
   const {room,token:first} = newRoom('ABCDE',{game:'press',rounds:6,name:'Ames'},0);
   const second = joinRoom(room,'Bo');
   const third = joinRoom(room,'Cy');
@@ -164,14 +164,14 @@ test('Not My President restricts the edit to three words and saves the reader’
   act(first,'press-open');
   const {text,targets} = snapshot(first).press.reactions[0];
   const match = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)][targets[0]];
-  const edit = {reaction:0,word:targets[0],replacement:'kazoo'};
+  const edit = {reaction:0,word:targets[0],replacement:'a ceremonial kazoo'};
   assert.throws(()=>act(first,'submit',{...edit,word:99}),{status:400});
-  assert.throws(()=>act(first,'submit',{...edit,replacement:'two words'}),{status:400});
+  assert.throws(()=>act(first,'submit',{...edit,replacement:'...'}),{status:400});
   assert.throws(()=>act(first,'submit',{...edit,replacement:match[0]}),{status:400});
   act(first,'submit',edit);
-  const duplicateError = {status:409,message:'Someone already submitted that answer. Try a different word.'};
+  const duplicateError = {status:409,message:'Someone already submitted that answer. Try a different word or phrase.'};
   assert.throws(()=>act(second,'submit',edit),duplicateError);
-  assert.throws(()=>act(second,'submit',{...edit,replacement:'KAZOO'}),duplicateError);
+  assert.throws(()=>act(second,'submit',{...edit,replacement:'A CEREMONIAL   KAZOO'}),duplicateError);
   assert.equal(snapshot(second).me.submitted,false);
   act(second,'submit',{...edit,replacement:'banjo'});
   act(third,'submit',{...edit,replacement:'casserole'});
@@ -179,8 +179,8 @@ test('Not My President restricts the edit to three words and saves the reader’
   const entries = snapshot(first).entries;
   const firstEntry = entries.find(entry=>entry.own);
   assert.equal(entries.length,3);
-  assert.equal(firstEntry.text,text.slice(0,match.index)+'kazoo'+text.slice(match.index+match[0].length));
-  assert.deepEqual(firstEntry.change,[match.index,5]);
+  assert.equal(firstEntry.text,text.slice(0,match.index)+edit.replacement+text.slice(match.index+match[0].length));
+  assert.deepEqual(firstEntry.change,[match.index,edit.replacement.length]);
   assert.deepEqual(snapshot(second).entries.map(entry=>entry.text),entries.map(entry=>entry.text));
   assert.ok(snapshot(second).entries.every(entry=>!Object.hasOwn(entry,'author')));
   act(first,'set-mode',{remote:false});
@@ -402,14 +402,33 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   const presets = ['0','1','2'].map(choice=>({choice}));
   const customFirst = customWord => [{choice:'custom',customWord},...presets.slice(1)];
   assert.throws(()=>roomAction(room,first,{...submit,replacements:presets.slice(0,2)},2),{status:400});
-  assert.throws(()=>roomAction(room,first,{...submit,replacements:customFirst('two words')},2),{status:400});
+  assert.throws(()=>roomAction(room,first,{...submit,replacements:customFirst('two words '.repeat(10))},2),{status:400});
   assert.throws(()=>roomAction(room,first,{...submit,replacements:customFirst(edits[0].target)},2),{status:400});
-  const winnerPicks = [{choice:'custom',customWord:'zeppelin'},{choice:'custom',customWord:'kazoo'},presets[2]];
+  const winnerPicks = [{choice:'custom',customWord:'a tiny zeppelin'},{choice:'custom',customWord:'a marching-band kazoo'},presets[2]];
   roomAction(room,first,{...submit,replacements:winnerPicks},2);
+  const submission = roomState(room,first,url,2).me.plotSubmission;
+  const submissionId = submission.id;
+  assert.equal(submission.text,room.entries[submissionId].text);
+  const undo = {action:'plot-undo',phase:'write',round:1,entry:submissionId};
+  assert.equal(roomState(room,second,url,2).me.plotSubmission,undefined);
+  assert.throws(()=>roomAction(room,second,undo,2),{status:403});
+  // A room created before Undo has text and highlights but no saved choices.
+  delete room.entries[submissionId].answers;
+  roomAction(room,first,undo,2);
+  roomAction(room,first,undo,2);
+  const reopened = roomState(room,first,url,2);
+  assert.equal(reopened.ready,0);
+  assert.equal(reopened.me.submitted,false);
+  assert.deepEqual(reopened.me.plotAnswers,winnerPicks);
+  assert.equal(roomState(room,second,url,2).me.plotAnswers,undefined);
   roomAction(room,second,{...submit,replacements:customFirst('flamingo')},2);
+  roomAction(room,first,{...submit,replacements:reopened.me.plotAnswers},2);
+  assert.notEqual(roomState(room,first,url,2).me.plotSubmission.id,submissionId);
+  assert.throws(()=>roomAction(room,first,undo,2),{status:409});
   assert.equal(tick(room,1_000_000),false);
   assert.throws(()=>roomAction(room,first,{action:'advance',phase:'write',round:1},2),{status:409});
   roomAction(room,third,{...submit,replacements:presets},2);
+  assert.throws(()=>roomAction(room,first,{...undo,phase:'read'},2),{status:409});
   const read = (token,action,response) => roomAction(room,token,{action,phase:'read',round:1,response},2);
   const firstReading = roomState(room,first,url,2).reading;
   assert.deepEqual(firstReading,{
@@ -437,7 +456,9 @@ test('Lost the Plot submits three replacements and carries the winning passage f
     const {choice,customWord} = winnerPicks[index];
     return (customWord ?? edit.options[choice]) + edit.after;
   }).join(''));
-  assert.equal(winner.changes.length,3);
+  assert.deepEqual(winner.changes.map(([start,length])=>winner.text.slice(start,start+length)),[
+    winnerPicks[0].customWord,winnerPicks[1].customWord,edits[2].options[2]
+  ]);
   assert.ok(ballot.every(entry=>!Object.hasOwn(entry,'author')));
   const vote = {action:'vote',phase:'vote',round:1};
   const secondEntry = Object.keys(room.entries).find(id => room.entries[id].author === second);
@@ -445,7 +466,10 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   roomAction(room,first,{...vote,choice:secondEntry,guess:room.players[third].id},3);
   roomAction(room,second,{...vote,choice:winner.id,guess:room.players[first].id},3);
   assert.equal(tick(room,1_000_000),false);
-  assert.equal(roomState(room,second,url,3).me.authorGuess,undefined);
+  const lockedVote = roomState(room,second,url,3);
+  assert.deepEqual(lockedVote.me.plotVote,{choice:winner.id,guessedAuthor:'Ames'});
+  assert.equal(lockedVote.me.authorGuess,undefined);
+  assert.equal(roomState(room,third,url,3).me.plotVote,undefined);
   roomAction(room,third,{...vote,choice:winner.id,guess:room.players[second].id},3);
   const result = roomState(room,first,url,3);
   assert.deepEqual(result.players.map(player=>player.points),[4,2,0]);
@@ -453,6 +477,7 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   assert.equal(result.result.points[result.players[1].id].writeInBonus,0);
   assert.equal(result.result.winner,winner.id);
   assert.deepEqual(result.me.authorGuess,{correct:false,author:'Bo'});
+  assert.deepEqual(result.me.plotVote,{choice:secondEntry,guessedAuthor:'Cy'});
   assert.deepEqual(roomState(room,second,url,3).me.authorGuess,{correct:true,author:'Ames'});
 
   const ready = {action:'ready',phase:'result',round:1};
@@ -467,6 +492,7 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   const next=roomState(room,first,url,4);
   assert.equal(next.round,2);
   assert.equal(next.readyForRound,0);
+  assert.equal(next.me.plotAnswers,undefined);
   assert.equal(next.story,snapshot.story + '\n\n' + winner.text);
   assert.notEqual(next.me.task,snapshot.me.task);
 });

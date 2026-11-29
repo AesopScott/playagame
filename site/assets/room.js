@@ -1,6 +1,7 @@
 'use strict';
 
 import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-session.mjs';
+import { compactWriteIn, maxReplacementLength, validReplacement } from './write-in.mjs';
 
 (() => {
   const root = document.querySelector('#game');
@@ -8,7 +9,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   const definitions = {
     plot: ['Lost the Plot', 'Change three words, read the responses aloud, then vote for the funniest and guess who wrote it.'],
     admit: ['Admit It', 'Match three strange clues to people in the room, then predict who’ll get the most accusations.'],
-    press: ['Not My President', 'Read a ridiculous crisis, rewrite the president’s solution with one word, and vote for the funniest.'],
+    press: ['Not My President', 'Read a ridiculous crisis, replace a word in the president’s solution, and vote for the funniest.'],
     pitch: ['I’d Buy That!', 'Pick an audience, a campaign, and a slogan for a ridiculous product. Vote for the funniest pitch.']
   };
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -36,6 +37,11 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   let chiefBuffer;
   let chiefSource;
   let plotProgress;
+  let plotWaitBuffer;
+  let plotWaitSource;
+  let plotWaitMuted = false;
+  let plotRevealBuffer;
+  let lastPlotRevealCue;
   let pitchDraft;
   const admitCue = [147,185,165,131,196,208];
   const pressCue = [262,330,392,523];
@@ -204,8 +210,13 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   }
 
   function writing(s) {
-    if (s.me.submitted && s.plotReadAloud) return box('Response submitted',
-      '<p class="helper">The reader starts when everyone has submitted.</p><p class="room-count" data-progress></p>');
+    if (s.me.submitted && s.plotReadAloud) {
+      const submission = s.me.plotSubmission;
+      return box('Response submitted', `${submission ? `<p class="story-line plot-draft" data-plot-submission>${entryText(submission)}</p>` : ''}
+        <p class="helper">You can undo your response until everyone has submitted.</p><p class="room-count" data-progress></p>
+        <div class="row">${submission ? actionButton('Undo','plot-undo',`data-entry="${safe(submission.id)}"`) : ''}
+          <button class="button secondary" type="button" data-control="plot-wait-music">Play waiting music</button></div>`);
+    }
     if (s.me.submitted) return box('Entry locked', '<p class="helper">Voting opens here when everyone has submitted or time runs out.</p><p class="room-count" data-progress></p>');
     const task = s.me.task ? `<p class="role-note"><strong>Private instruction.</strong> ${safe(s.me.task)}</p>` : '';
     if (s.game === 'plot' && s.me.plotDraft) return plotChoices(s.me);
@@ -257,7 +268,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
         <h2 tabindex="-1">Mission <small>(Secret Objective)</small></h2>
         <p class="role-note">${safe(me.task)}</p>
         <h2>Response</h2><p class="preview plot-draft">${plotSentence(draft)}</p>
-        ${state.plotReadAloud ? '<p class="helper">If your response is voted funniest, you get 1 bonus point for each word you enter yourself.</p>' : ''}
+        ${state.plotReadAloud ? '<p class="helper">If your response is voted funniest, you get 1 bonus point per write-in.</p>' : ''}
         ${actionButton('REWRITE','plot-rewrite')}
       </section>`;
     }
@@ -273,10 +284,10 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
         ${edit.options.map((word,index) => `<label class="choice plot-choice">
           <input type="radio" name="choice" value="${index}" required ${answer?.choice === String(index) ? 'checked' : ''}><span>${safe(word)}</span></label>`).join('')}
         <label class="choice plot-choice"><input type="radio" name="choice" value="custom" required ${ownWord ? 'checked' : ''}>
-          <span>Use my own word</span></label>
+          <span>Write my own word or phrase</span></label>
       </div></fieldset>
-      <label class="field" data-plot-custom ${ownWord ? '' : 'hidden'}>Your word<input name="customWord" type="text" maxlength="35"
-        autocomplete="off" autocapitalize="off" placeholder="One word" value="${safe(answer?.customWord)}" ${ownWord ? 'required' : 'disabled'}></label>
+      <label class="field" data-plot-custom ${ownWord ? '' : 'hidden'}>Your replacement<input name="customWord" type="text" maxlength="${maxReplacementLength}"
+        autocomplete="off" autocapitalize="off" placeholder="A word or short phrase" value="${safe(answer?.customWord)}" ${ownWord ? 'required' : 'disabled'}></label>
       <div class="row">
         <button class="button secondary" type="button" data-control="plot-back">BACK</button>
         <button class="button" type="submit">${lastWord ? 'Submit twist' : 'Next word'} →</button>
@@ -293,18 +304,19 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   function choosePlotWord(values, button) {
     const {step,answers} = plotProgress;
     const {edits} = state.me.plotDraft;
-    const customWord = (values.customWord || '').trim();
-    const normalized = word => word.normalize('NFC').toLowerCase().replaceAll('’', "'");
+    const customWord = compactWriteIn(values.customWord);
     error('');
-    if (values.choice === 'custom' && (!/^\p{L}[\p{L}\p{M}]*(?:[’'-]\p{L}[\p{L}\p{M}]*)*$/u.test(customWord) ||
-        normalized(customWord) === normalized(edits[step].target))) {
-      error('Enter one different word.');
+    if (values.choice === 'custom' && !validReplacement(customWord,edits[step].target)) {
+      error('Enter a different word or short phrase that fits the sentence.');
       root.querySelector('[name="customWord"]').focus();
       return;
     }
     answers[step] = {choice:values.choice,customWord};
     if (step < edits.length - 1) changePlotStep(step + 1);
-    else act('action',actionData('submit',{replacements:answers}),button);
+    else {
+      enableRoomAudio().then(syncPlotWaitMusic);
+      act('action',actionData('submit',{replacements:answers}),button);
+    }
   }
 
   function pressEditor() {
@@ -318,7 +330,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       ${choices.map(index => `<button type="button" class="word" data-control="pick-word"
           data-index="${index}" aria-pressed="${draft.word === index}">${safe(matches[index][0])}</button>`).join('')}
       </div></fieldset>${picked ? `<label class="field">Replace “${safe(picked[0])}” with
-        <input name="replacement" type="text" placeholder="One word" maxlength="35" required autocomplete="off" aria-describedby="room-error">
+        <input name="replacement" type="text" placeholder="A word or short phrase" maxlength="${maxReplacementLength}" required autocomplete="off" aria-describedby="room-error">
       </label><p class="preview" data-word-preview>${mark(line,picked.index,picked[0].length)}</p>` : ''}`;
     editor.closest('form').querySelector('[type="submit"]').disabled = !picked || state.pressCabinet;
     if (picked) editor.querySelector('[name="replacement"]').focus();
@@ -341,7 +353,8 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
   }
 
   function voting(s) {
-    if (s.me.voted) return box('Vote locked', '<p class="helper">The results will appear here when voting ends.</p><p class="room-count" data-progress></p>');
+    if (s.me.voted) return box('Vote locked', (s.plotReadAloud ? plotVoteSummary(s) : '') +
+      '<p class="helper">The results will appear here when voting ends.</p><p class="room-count" data-progress></p>');
     if (s.plotReadAloud) return plotBallot(s);
     const list = s.entries.map(entry => {
       if (entry.own) return '';
@@ -398,6 +411,19 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     root.querySelector('[data-plot-ballot] h2').focus();
   }
 
+  function plotVoteSummary(s) {
+    const picked = s.entries.find(entry => entry.id === s.me.plotVote?.choice);
+    if (!picked) return '';
+    const {guessedAuthor} = s.me.plotVote;
+    const authorGuess = s.me.authorGuess;
+    return `<div class="role-note stack" data-plot-vote-summary>
+      <h3>You picked Response ${safe(picked.letter)}</h3>
+      <p class="story-line plot-draft">${entryText(picked)}</p>
+      ${guessedAuthor ? `<p>Your author guess was <strong>${safe(guessedAuthor)}</strong>.</p>` : ''}
+      ${authorGuess ? `<p>${authorGuess.correct ? 'You got it! ' : ''}<strong>${safe(authorGuess.author)}</strong> wrote the response you picked.</p>` : ''}
+    </div>`;
+  }
+
   function results(s) {
     const winner = s.entries.find(entry => entry.id === s.result.winner);
     const title = s.phase === 'final' ? 'Final standings' : winner
@@ -406,6 +432,8 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       ${s.phase === 'final' ? `<p><strong>${safe(winner.author)}</strong> wrote the funniest response this round.</p>` : ''}
       <p class="story-line plot-draft">${entryText(winner)}</p>
     </div>` : '';
+    const revealSound = winningResponse && roomAudio?.state !== 'running'
+      ? actionButton('Play reveal sound','plot-reveal-sound') : '';
     const clue = s.result.culprit ? `<div class="role-note"><strong>Who actually did it?</strong> ${safe(s.result.culprit)}.<br>${safe(s.scene.reveal)}</div>` : '';
     const score = `<table class="scores"><caption>Scoreboard</caption><thead><tr><th scope="col">Player</th><th scope="col">${s.plotReadAloud ? 'Total points' : 'Comedy points'}</th>
       ${s.game === 'admit' ? '<th scope="col">Culprits found</th>' : ''}</tr></thead><tbody>
@@ -421,20 +449,18 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       ? `<p class="role-note"><strong>${safe(s.champion)} wins Lost the Plot!</strong></p>`
       : s.next === 'sudden-death' ? '<p class="role-note">First place is tied. Keep playing until someone takes the lead.</p>' : '';
     const roundPoints = s.result.points?.[s.me.id];
-    const authorGuess = s.me.authorGuess;
     const myScore = s.players.find(player => player.id === s.me.id).points;
     const earned = roundPoints ? `<div class="role-note">
       <p><strong>Your score · ${myScore} ${myScore === 1 ? 'point' : 'points'}</strong><br>
         This round · ${roundPoints.funniest} from funniest votes · ${roundPoints.guess} from your guess
         ${roundPoints.writeInBonus ? ' · ' + roundPoints.writeInBonus + ' write-in bonus' : ''}</p>
-      ${authorGuess ? `<p>${authorGuess.correct ? 'You got it! ' : ''}<strong>${safe(authorGuess.author)}</strong> wrote the response you picked.</p>` : ''}
     </div>` : '';
     const readyLabel = s.next === 'sudden-death' ? 'READY for SUDDEN DEATH' : 'READY for ROUND ' + (s.round + 1);
     const ready = s.plotReadAloud && s.phase === 'result' ? `<div class="stack">
       ${s.me.roundReady ? '<p>Waiting for the other players…</p>' : actionButton(readyLabel,'ready')}
       <p class="helper" data-round-ready></p>
     </div>` : '';
-    return box(title, winningResponse + standings + earned + ready + clue + entries + score + save + again);
+    return box(title, winningResponse + revealSound + standings + earned + plotVoteSummary(s) + ready + clue + entries + score + save + again);
   }
 
   function admitPlayers(s, action) {
@@ -738,6 +764,63 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     });
   }
 
+  function stopPlotWaitMusic() {
+    plotWaitSource?.stop();
+    plotWaitSource = null;
+  }
+
+  function loadPlotSound(filename) {
+    return fetch(new URL(filename,import.meta.url))
+      .then(response => response.ok ? response.arrayBuffer() : null)
+      .then(bytes => bytes ? roomAudio.decodeAudioData(bytes) : null)
+      .catch(() => null);
+  }
+
+  function playPlotSound(buffer, loop = false) {
+    const source = roomAudio.createBufferSource();
+    source.buffer = buffer;
+    source.loop = loop;
+    source.connect(roomAudio.destination);
+    source.onended = () => source.disconnect();
+    source.start();
+    return source;
+  }
+
+  async function syncPlotWaitMusic() {
+    const canPlay = () => state?.plotReadAloud && state.phase === 'write' && state.me.submitted &&
+      !plotWaitMuted && !document.hidden && roomAudio?.state === 'running';
+    if (!canPlay()) stopPlotWaitMusic();
+    else if (!plotWaitSource) {
+      plotWaitBuffer ??= loadPlotSound('./plot-wait.mp3');
+      const buffer = await plotWaitBuffer;
+      if (buffer && !plotWaitSource && canPlay()) plotWaitSource = playPlotSound(buffer,true);
+    }
+    const control = root.querySelector('[data-control="plot-wait-music"]');
+    if (control) control.textContent = plotWaitSource ? 'Mute waiting music' : 'Play waiting music';
+  }
+
+  function plotRevealKey() {
+    if (!state?.plotReadAloud || !['result','final'].includes(state.phase) || !state.result?.winner) return null;
+    return `${state.code}:${state.round}:${state.result.winner}`;
+  }
+
+  async function syncPlotRevealMusic() {
+    const cue = plotRevealKey();
+    if (!cue || cue === lastPlotRevealCue || document.hidden || roomAudio?.state !== 'running') return;
+    plotRevealBuffer ??= loadPlotSound('./plot-reveal.mp3');
+    const buffer = await plotRevealBuffer;
+    if (!buffer || cue !== plotRevealKey() || cue === lastPlotRevealCue || document.hidden || roomAudio?.state !== 'running') return;
+    playPlotSound(buffer);
+    lastPlotRevealCue = cue;
+    const control = root.querySelector('[data-control="plot-reveal-sound"]');
+    if (control) control.hidden = true;
+  }
+
+  function syncPlotSounds() {
+    syncPlotWaitMusic();
+    syncPlotRevealMusic();
+  }
+
   function loadChiefMusic() {
     if (!roomAudio) return;
     chiefBuffer ??= fetch(new URL('./hail-to-the-chief.mp3',import.meta.url))
@@ -788,7 +871,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     if (displayed !== key) {
       displayed = key;
       draft = {reaction: null, word: null};
-      plotProgress = {step:-1,answers:[]};
+      plotProgress = {step:next.me.plotAnswers ? 0 : -1,answers:next.me.plotAnswers ?? []};
       pitchDraft = {step:0,choices:[],writeIns:[]};
       if (next.phase === 'lobby') {
         root.innerHTML = lobby(next);
@@ -862,10 +945,12 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       control.hidden = !control.hasChildNodes();
     }
     updateProgress(next);
+    syncPlotSounds();
   }
 
   function fresh() {
     clearTimeout(setupTimer);
+    stopPlotWaitMusic();
     root.innerHTML = (dataGame in definitions ? startPage() : joinPage()) +
       '<p class="error room-error" id="room-error" role="alert" hidden></p>';
     if (!token && dataGame in definitions) loadSetupInvite();
@@ -1019,6 +1104,19 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       case 'plot-rewrite':
         changePlotStep(0);
         break;
+      case 'plot-undo':
+        await act('action',actionData('plot-undo',{entry:button.dataset.entry}),button);
+        if (!button.isConnected) root.querySelector('[data-plot-panel] h2')?.focus();
+        break;
+      case 'plot-wait-music':
+        plotWaitMuted = Boolean(plotWaitSource);
+        if (!plotWaitMuted) await enableRoomAudio();
+        syncPlotWaitMusic();
+        break;
+      case 'plot-reveal-sound':
+        await enableRoomAudio();
+        syncPlotRevealMusic();
+        break;
       case 'read-next':
       case 'read-back':
       case 'open-ballot':
@@ -1032,6 +1130,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
         showPlotBallot();
         break;
       case 'plot-guess':
+        enableRoomAudio().then(syncPlotRevealMusic);
         act('action',actionData('vote',{choice:button.dataset.choice,guess:button.dataset.player}),button);
         break;
       case 'admit-show-accusation':
@@ -1160,7 +1259,7 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
       form.querySelector('[data-plot-custom]').hidden = !ownWord;
       custom.disabled = !ownWord;
       custom.required = ownWord;
-      plotProgress.answers[plotProgress.step] = {choice,customWord:custom.value.trim()};
+      plotProgress.answers[plotProgress.step] = {choice,customWord:compactWriteIn(custom.value)};
       form.querySelector('[data-plot-preview]').innerHTML = plotSentence(draft);
       error('');
       return;
@@ -1168,18 +1267,20 @@ import { reserveInvite, rotateInvite, roomKey, showInvite } from './browser-sess
     if (event.target.name !== 'replacement') return;
     const line = state.pressCabinet ? state.press.reactions[draft.reaction].text : state.scene.reactions[draft.reaction];
     const word = words(line)[draft.word];
-    const replacement = event.target.value.trim() || '…';
+    const replacement = compactWriteIn(event.target.value);
     if (state.pressCabinet) {
-      form.querySelector('[type="submit"]').disabled = !event.target.value.trim();
+      form.querySelector('[type="submit"]').disabled = !replacement;
       error('');
     }
+    const preview = replacement || '…';
     root.querySelector('[data-word-preview]').innerHTML = mark(
-      line.slice(0,word.index) + replacement + line.slice(word.index+word[0].length),
-      word.index, replacement.length
+      line.slice(0,word.index) + preview + line.slice(word.index+word[0].length),
+      word.index, preview.length
     );
   });
 
   fresh();
   if (token) poll();
+  document.addEventListener('visibilitychange',syncPlotSounds);
   setInterval(poll,900);
 })();

@@ -2,6 +2,7 @@ import admitCases from './admit-cases.json' with { type: 'json' };
 import pressCases from './press-cases.json' with { type: 'json' };
 import pitchProducts from './pitch-products.json' with { type: 'json' };
 import { plotDrafts } from './plot-drafts.mjs';
+import { compactWriteIn, normalized, validReplacement } from '../site/assets/write-in.mjs';
 
 const TITLES = { plot: 'Lost the Plot', admit: 'Admit It', press: 'Not My President', pitch: 'I’d Buy That!' };
 const STORIES = [
@@ -17,8 +18,6 @@ const MAX_PLAYERS = 12;
 const SUDDEN_DEATH_OPENING = 'At midnight, the lost-and-found bin rang like a telephone. The janitor answered it. A voice said, “We’d like our moon back.”';
 const TRAITS = [[0,0], [0,1], [1,0], [0,2], [2,0], [1,2], [2,1], [2,2], [3,1], [1,3], [3,2], [2,3]];
 const words = /\p{L}+(?:[’'-]\p{L}+)*/gu;
-const wordOnly = /^(?:\p{L}[\p{L}\p{M}]*)(?:[’'-]\p{L}[\p{L}\p{M}]*)*$/u;
-const normalized = value => value.normalize('NFC').toLowerCase().replaceAll('’', "'");
 const publicId = () => crypto.randomUUID().replaceAll('-', '').slice(0,16);
 export const ROOM_LIFETIME = 6 * 60 * 60 * 1000;
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -115,6 +114,7 @@ function startRound(room, now, restart = false) {
       const {objective,...draft} = room.plotDeck[(i + shift) % room.plotDeck.length];
       player.task = objective;
       player.plotDraft = draft;
+      delete player.plotAnswers;
     });
   } else {
     room.scene = room.deck[room.number - 1];
@@ -436,9 +436,9 @@ function editReaction(room, {reaction,word,replacement}) {
   }
   const text = room.pressCabinet ? line.text : line;
   const match = Array.from(text.matchAll(words))[word];
-  const substitute = typeof replacement === 'string' ? replacement.trim() : '';
-  if (!match || substitute.length > 35 || !wordOnly.test(substitute) || normalized(substitute) === normalized(match[0])) {
-    throw new GameError('Enter one word that differs from the original.',400);
+  const substitute = compactWriteIn(replacement);
+  if (!match || !validReplacement(substitute,match[0])) {
+    throw new GameError('Enter a different word or short phrase that fits the sentence.',400);
   }
   return {
     text:text.slice(0,match.index) + substitute + text.slice(match.index + match[0].length),
@@ -451,21 +451,40 @@ function editPlotDraft(draft, replacements) {
     throw new GameError('Choose a replacement for each of the three words.',400);
   }
   const changes = [];
+  const answers = [];
   let writeIns = 0;
   let text = draft.lead;
   for (const [index, edit] of draft.edits.entries()) {
     const {choice, customWord} = replacements[index] ?? {};
     const replacement = choice === 'custom'
-      ? (typeof customWord === 'string' ? customWord.trim() : '')
-      : (typeof choice === 'string' && /^[0-3]$/.test(choice) ? edit.options[Number(choice)] : '');
-    if (!replacement || replacement.length > 35 || !wordOnly.test(replacement) || normalized(replacement) === normalized(edit.target)) {
-      throw new GameError('Pick a replacement or enter one different word for word ' + (index + 1) + '.',400);
+      ? compactWriteIn(customWord)
+      : (typeof choice === 'string' && /^[0-3]$/.test(choice) ? edit.options[Number(choice)] ?? '' : '');
+    if (!validReplacement(replacement,edit.target)) {
+      throw new GameError('For word ' + (index + 1) + ', choose a replacement or write a short phrase that fits.',400);
     }
     if (choice === 'custom') writeIns++;
+    answers.push(choice === 'custom' ? {choice,customWord:replacement} : {choice});
     changes.push([text.length,replacement.length]);
     text += replacement + edit.after;
   }
-  return {text,changes,plotBeat:true,writeIns};
+  return {text,changes,plotBeat:true,writeIns,answers};
+}
+
+function undoPlotSubmission(room, token, id) {
+  if (!room.plotReadAloud || room.phase !== 'write') throw new GameError('The responses are already locked.');
+  if (!Object.hasOwn(room.entries,id)) {
+    if (Object.values(room.entries).some(entry => entry.author === token)) throw new GameError('That response has changed.');
+    return;
+  }
+  const entry = room.entries[id];
+  if (entry.author !== token) throw new GameError('You can only undo your own response.',403);
+  const player = room.players[token];
+  player.plotAnswers = entry.answers ?? entry.changes.map(([start,length],index) => {
+    const text = entry.text.slice(start,start+length);
+    const option = player.plotDraft.edits[index].options.indexOf(text);
+    return option === -1 ? {choice:'custom',customWord:text} : {choice:String(option)};
+  });
+  delete room.entries[id];
 }
 
 function dealPitchHands({audiences,campaigns,slogans}, players) {
@@ -488,7 +507,7 @@ function buildPitch(room, token, {audience,campaign,slogan,customAudience,custom
   const pitch = [audience,campaign,slogan].map((choice,index) => {
     const options = hand[index];
     if (choice !== 'custom') return Number.isInteger(choice) ? options[choice] : undefined;
-    const writeIn = typeof writeIns[index] === 'string' ? writeIns[index].trim().replace(/\s+/g,' ') : '';
+    const writeIn = compactWriteIn(writeIns[index]);
     if (!writeIn || writeIn.length > 120) throw new GameError('Write between 1 and 120 characters for each custom choice.',400);
     if (options.some(option => normalized(option) === normalized(writeIn))) {
       throw new GameError('That choice is already on your list. Write something different or select it from the list.',400);
@@ -516,7 +535,7 @@ function submit(room, token, data, now) {
     entry = editReaction(room,data);
     const answer = normalized(entry.text);
     if (Object.values(room.entries).some(other => normalized(other.text) === answer)) {
-      throw new GameError('Someone already submitted that answer. Try a different word.');
+      throw new GameError('Someone already submitted that answer. Try a different word or phrase.');
     }
   } else if (room.game === 'plot' && room.players[token].plotDraft) {
     entry = editPlotDraft(room.players[token].plotDraft,data.replacements);
@@ -678,6 +697,7 @@ export function roomAction(room, token, data, now) {
       advance(room,now);
       break;
     case 'submit': submit(room,token,data,now); break;
+    case 'plot-undo': undoPlotSubmission(room,token,data.entry); break;
     case 'vote': vote(room,token,data); break;
     case 'ready': readyForRound(room,token,now); break;
     case 'read-next':
@@ -747,7 +767,7 @@ function admitState(room, token) {
 export function roomState(room, token, origin, now) {
   const revealed = ['result','final'].includes(room.phase);
   const player = room.players[token];
-  const ownEntry = Object.values(room.entries).find(entry => entry.author === token);
+  const [ownEntryId,ownEntry] = Object.entries(room.entries).find(([,entry]) => entry.author === token) ?? [];
   const me = {
     name: player.name, id: player.id,
     submitted: Boolean(ownEntry),
@@ -757,6 +777,10 @@ export function roomState(room, token, origin, now) {
   if (room.phase === 'write' && room.game === 'plot') {
     me.task = player.task;
     me.plotDraft = player.plotDraft;
+    if (room.plotReadAloud) {
+      if (ownEntry) me.plotSubmission = {id:ownEntryId,text:ownEntry.text,changes:ownEntry.changes};
+      else me.plotAnswers = player.plotAnswers;
+    }
   }
   if (room.phase === 'write' && room.game === 'admit' && !room.admitGroupVote) {
     me.task = token === room.culprit ? 'You did it. Confess or accuse someone else.' : 'You didn’t do it. Follow the clues, or make a funny false confession.';
@@ -777,10 +801,14 @@ export function roomState(room, token, origin, now) {
       reading.text = room.entries[room.order[room.readIndex]].text;
     }
   }
-  if (revealed && room.plotReadAloud && room.votes[token]) {
+  if (room.plotReadAloud && room.votes[token]) {
     const {choice,guess} = room.votes[token];
-    const author = member(room,room.entries[choice].author);
-    me.authorGuess = {correct:guess === author.id, author:author.name};
+    const guessed = [...Object.values(room.players),...Object.values(room.departed ?? {})].find(player=>player.id === guess);
+    me.plotVote = {choice,guessedAuthor:guessed?.name};
+    if (revealed) {
+      const author = member(room,room.entries[choice].author);
+      me.authorGuess = {correct:guess === author.id, author:author.name};
+    }
   }
   let pitch = null;
   let press = null;
