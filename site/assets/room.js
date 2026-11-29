@@ -221,7 +221,8 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
         <div class="row">${submission ? actionButton('Undo','plot-undo',`data-entry="${safe(submission.id)}" ${submission.undoRemainingMs ? '' : 'hidden'}`) : ''}
           <button class="button secondary" type="button" data-control="plot-wait-music">Play waiting music</button></div>`);
     }
-    if (s.me.submitted) return box('Entry locked', '<p class="helper">Voting opens here when everyone has submitted or time runs out.</p><p class="room-count" data-progress></p>');
+    if (s.me.submitted) return box('Entry locked', pressOwnSolution(s) +
+      '<p class="helper">Voting opens here when everyone has submitted or time runs out.</p><p class="room-count" data-progress></p>');
     const task = s.me.task ? `<p class="role-note"><strong>Private instruction.</strong> ${safe(s.me.task)}</p>` : '';
     if (s.game === 'plot' && s.me.plotDraft) return plotChoices(s.me);
     if (s.game === 'plot') return `<section class="panel"><form class="stack" data-room-form="submit">
@@ -357,7 +358,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   }
 
   function voting(s) {
-    if (s.me.voted) return box('Vote locked', (s.plotReadAloud ? plotVoteSummary(s) : '') +
+    if (s.me.voted) return box('Vote locked', (s.plotReadAloud ? plotVoteSummary(s) : pressOwnSolution(s)) +
       '<p class="helper">The results will appear here when voting ends.</p><p class="room-count" data-progress></p>');
     if (s.plotReadAloud) return plotBallot(s);
     const list = s.entries.map(entry => {
@@ -367,7 +368,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
         <input name="choice" type="radio" required value="${safe(entry.id)}">${text}</label>`;
     }).join('');
     return `<section class="panel"><form class="stack" data-room-form="vote">
-      <h2>Which entry is funniest?</h2><p class="helper">Your entry is hidden on this ballot.</p>
+      <h2>Which entry is funniest?</h2>${pressOwnSolution(s) || '<p class="helper">Your entry is hidden on this ballot.</p>'}
       <div class="choice-list">${list}</div><button class="button" type="submit">Cast my vote →</button>
     </form></section>`;
   }
@@ -546,24 +547,35 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
       <div class="entry-meta"><strong>${safe(player.name)}</strong>
         <span>${player.score} ${player.score === 1 ? 'point' : 'points'}</span></div>
       <p class="helper">${player.total} ${player.total === 1 ? 'accusation' : 'accusations'}</p>
-    </li>`).join('')}</ol>${admitContinue(s,s.round < s.rounds ? 'NEXT PLOT' : 'MASTER THIEF')}`);
+    </li>`).join('')}</ol>${admitContinue(s,s.round < s.rounds ? 'NEXT PLOT' : 'MASTER DETECTIVE')}`);
   }
 
   function admitFinal(s) {
     const champion = s.players.find(({id}) => id === s.admit.champion);
     const players = [...s.players].sort((a,b) => b.points-a.points || Number(b.id===champion.id)-Number(a.id===champion.id));
     const again = dataGame in definitions ? actionButton('Create a new room','new-room') : '';
-    return box(safe(champion.name) + ' is the Master Thief', `<p>${champion.points} points across ${s.rounds} rounds.</p>
+    const accused = s.admit.mostAccused;
+    const accusationSummary = accused ? `<div class="role-note stack"><h3>Most accused</h3>
+      <p><strong>${accused.names.map(safe).join(', ')}</strong> · ${accused.count} ${accused.count === 1 ? 'accusation' : 'accusations'}${accused.names.length > 1 ? ' each' : ''}</p>
+      ${accused.rounds < s.rounds ? `<p class="helper">Accusation totals cover ${accused.rounds} of ${s.rounds} rounds.</p>` : ''}
+    </div>` : '';
+    return box(safe(champion.name) + ' is the Master Detective', `<p>${champion.points} points across ${s.rounds} rounds.</p>
       ${s.admit.finalTie ? '<p>A draw settled the tie for first place.</p>' : ''}
+      ${accusationSummary}
       <ol class="room-entries">${players.map(({name,points}) => `<li class="room-result entry-meta">
         <strong>${safe(name)}</strong><span>${points} ${points === 1 ? 'point' : 'points'}</span></li>`).join('')}</ol>${again}`);
   }
 
   const pressCount = label => `<p class="helper" data-press-count="${label}"></p>`;
 
+  function pressOwnSolution(s) {
+    return s.me.pressSubmission ? `<div class="role-note stack" data-press-submission>
+      <h3>Your solution</h3><p class="story-line">${entryText(s.me.pressSubmission)}</p></div>` : '';
+  }
+
   function pressEntries(s, voting) {
     return `<ol class="room-entries">${s.entries.map(entry => `<li class="room-result">
-      <strong>Solution ${entry.letter}${voting && entry.own ? ' · Yours' : ''}</strong>
+      <strong>Solution ${entry.letter}${entry.own ? ' · Yours' : ''}</strong>
       <div class="ballot-line">${entryText(entry)}</div>
       ${voting && !entry.own ? `<div>${actionButton('Winner','press-vote',
         `data-choice="${safe(entry.id)}" aria-label="Winner, solution ${entry.letter}"`)}</div>` : ''}
@@ -580,19 +592,19 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
           ${canRead ? actionButton('Solve This Crisis','press-open') : `<p class="helper">${safe(reader)} will open the solutions.</p>`}`)
           : box('Listen to the crisis',`<p>${safe(reader)} is reading the story aloud.</p>`);
       case 'press-write':
-        return s.me.submitted ? box('Mission accomplished',`<p>Waiting for the other solutions.</p>${pressCount('submitted')}`)
+        return s.me.submitted ? box('Mission accomplished',pressOwnSolution(s) + `<p>Waiting for the other solutions.</p>${pressCount('submitted')}`)
           : pressForm(reactions,true);
       case 'press-read':
         if (s.remote) return box('Read the solutions',pressEntries(s,false) + (canRead
           ? actionButton('Cabinet Input','press-cabinet') : `<p class="helper">${safe(reader)} will open the vote.</p>`));
         return canRead ? box('Read every solution aloud',pressEntries(s,false) + actionButton('Cabinet Input','press-cabinet'))
-          : box('Listen to the solutions',`<p>${safe(reader)} will read everyone’s solution aloud.</p>`);
+          : box('Listen to the solutions',pressOwnSolution(s) + `<p>${safe(reader)} will read everyone’s solution aloud.</p>`);
       case 'press-vote':
       case 'press-reader-vote':
-        if (canRead && s.phase === 'press-vote' && !s.press.voteTogether) return box('The cabinet is voting',pressCount('voted'));
+        if (canRead && s.phase === 'press-vote' && !s.press.voteTogether) return box('The cabinet is voting',pressOwnSolution(s) + pressCount('voted'));
         if (!canRead && s.phase === 'press-reader-vote') return box(s.remote ? 'The round leader is voting' : 'The reader is voting',
-          `<p>${safe(reader)} gets the last vote.</p>`);
-        if (s.me.voted) return box('Vote locked',pressCount('voted'));
+          pressOwnSolution(s) + `<p>${safe(reader)} gets the last vote.</p>`);
+        if (s.me.voted) return box('Vote locked',pressOwnSolution(s) + pressCount('voted'));
         return box('Vote for the best solution',pressEntries(s,true));
       case 'result': {
         const entries = [...s.entries].sort((a,b) => b.votes-a.votes);

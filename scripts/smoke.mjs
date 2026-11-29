@@ -189,7 +189,8 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.equal(final.phase,'final');
     assert.ok([scott,kevin].includes(final.admit.champion));
     assert.deepEqual(final.players.map(player=>player.points),[18,18,9]);
-    console.log('Verified Admit It reader rotation, synchronized reveals, and Master Thief standings.');
+    assert.deepEqual(final.admit.mostAccused,{names:[other.me.name],count:15,rounds:3});
+    console.log('Verified Admit It reader rotation, synchronized reveals, Master Detective standings, and most accused.');
     continue;
   }
   if (game==='press') {

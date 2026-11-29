@@ -169,6 +169,10 @@ test('Not My President replaces one marked word with a phrase and supports exist
   assert.throws(()=>act(first,'submit',{...edit,replacement:'...'}),{status:400});
   assert.throws(()=>act(first,'submit',{...edit,replacement:match[0]}),{status:400});
   act(first,'submit',edit);
+  const submission = snapshot(first).me.pressSubmission;
+  assert.equal(submission.text,text.slice(0,match.index)+edit.replacement+text.slice(match.index+match[0].length));
+  assert.deepEqual(submission.change,[match.index,edit.replacement.length]);
+  assert.equal(snapshot(second).me.pressSubmission,undefined);
   const duplicateError = {status:409,message:'Someone already submitted that answer. Try a different word or phrase.'};
   assert.throws(()=>act(second,'submit',edit),duplicateError);
   assert.throws(()=>act(second,'submit',{...edit,replacement:'A CEREMONIAL   KAZOO'}),duplicateError);
@@ -185,6 +189,7 @@ test('Not My President replaces one marked word with a phrase and supports exist
   assert.ok(snapshot(second).entries.every(entry=>!Object.hasOwn(entry,'author')));
   act(first,'set-mode',{remote:false});
   assert.deepEqual(snapshot(second).entries,[]);
+  assert.match(snapshot(second).me.pressSubmission.text,/banjo/);
   assert.throws(()=>act(second,'press-cabinet'),{status:403});
   act(first,'press-cabinet');
   const thirdEntry = snapshot(third).entries.find(entry=>entry.own);
@@ -385,6 +390,11 @@ test('Admit It gives all twelve players one reading turn and reveals final score
   const final = roomState(room,first,url,2);
   assert.equal(final.phase,'final');
   assert.equal(final.admit.champion,firstId);
+  assert.deepEqual(final.admit.mostAccused,{names:['Player 1'],count:432,rounds:12});
+  const savedFinal = roomState({...room,admitAccusations:undefined},first,url,2);
+  assert.deepEqual(savedFinal.admit.mostAccused,{names:['Player 1'],count:36,rounds:1});
+  const tiedFinal = roomState({...room,admitAccusations:{rounds:12,totals:{[firstId]:24,[otherId]:24}}},first,url,2);
+  assert.deepEqual(tiedFinal.admit.mostAccused,{names:['Player 1','Player 2'],count:24,rounds:12});
   assert.equal(final.players[0].points,72);
   assert.ok(final.players.slice(1).every(player=>player.points===36));
 });

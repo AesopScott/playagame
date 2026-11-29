@@ -180,7 +180,18 @@ function finishScoredGame(room, gameState) {
   room.phase = 'final';
 }
 
+function addAdmitAccusations(totals, tallies) {
+  for (const [id,clues] of Object.entries(tallies)) {
+    totals[id] = (totals[id] ?? 0) + clues.reduce((sum,count) => sum + count,0);
+  }
+}
+
 function nextScoredRound(room, gameState, now) {
+  if (room.admitGroupVote && room.result?.tallies) {
+    const accusations = room.admitAccusations ??= {rounds:0,totals:{}};
+    addAdmitAccusations(accusations.totals,room.result.tallies);
+    accusations.rounds++;
+  }
   if (room.number < room.rounds) startRound(room,now);
   else finishScoredGame(room,gameState);
 }
@@ -627,6 +638,7 @@ function removePlayer(room, id, now) {
       culprit:null,dossiers:[],plotReadAloud:false
     });
     delete room.readerPlan;
+    delete room.admitAccusations;
     delete room.plotReader;
     delete room.completedStory;
     if (partyRounds(room)) room.rounds = remaining;
@@ -734,6 +746,21 @@ export function roomAction(room, token, data, now) {
   }
 }
 
+function mostAccused(room) {
+  // Rooms finished before accusation tracking can still show their saved last round.
+  let accusations = room.admitAccusations;
+  if (!accusations && room.result?.tallies) {
+    accusations = {rounds:1,totals:{}};
+    addAdmitAccusations(accusations.totals,room.result.tallies);
+  }
+  if (!accusations) return null;
+  const count = Math.max(0,...Object.values(accusations.totals));
+  if (!count) return null;
+  const people = [...Object.values(room.players),...Object.values(room.departed ?? {})];
+  const names = people.filter(({id}) => accusations.totals[id] === count).map(({name}) => name);
+  return {names,count,rounds:accusations.rounds};
+}
+
 function admitState(room, token) {
   const {clue,ballots,predictions,ready,champion,finalTie} = room.admit;
   const {title,place,report,traits,predictionPrompt} = room.scene;
@@ -773,6 +800,7 @@ function admitState(room, token) {
     case 'final':
       info.champion = champion;
       info.finalTie = finalTie;
+      info.mostAccused = mostAccused(room);
       break;
   }
   return info;
@@ -788,6 +816,9 @@ export function roomState(room, token, origin, now) {
     voted: Object.hasOwn(room.votes,token),
     roundReady: Object.hasOwn(room.roundReady ?? {},token)
   };
+  if (room.game === 'press' && ownEntry && !revealed) {
+    me.pressSubmission = {text:ownEntry.text,change:ownEntry.change};
+  }
   if (room.phase === 'write' && room.game === 'plot') {
     me.task = player.task;
     me.plotDraft = player.plotDraft;
