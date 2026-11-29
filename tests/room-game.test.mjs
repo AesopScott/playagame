@@ -315,6 +315,40 @@ test('Admit It scores question leaders and awards three points for the culprit a
   assert.equal(roomState({...room,scene:savedScene},third,url,2).admit.culpritReveal,culpritReveal);
 });
 
+test('Admit It lets the reader return to the story from clue one and preserves its votes', () => {
+  const {room,token:reader} = newRoom('ABCDE',{game:'admit',rounds:1,name:'Scott'},0);
+  const second = joinRoom(room,'Riley');
+  const third = joinRoom(room,'Morgan');
+  const choice = room.players[reader].id;
+  const snapshot = token => roomState(room,token,'https://playagame.ai',2);
+  const act = (token,action,data={}) => roomAction(room,token,{action,phase:room.phase,round:room.number,
+    revision:room.revision,clue:room.admit?.clue,...data},2);
+  act(reader,'advance');
+  act(reader,'transfer',{player:room.players[second].id});
+  act(reader,'admit-open');
+  const staleVote = {action:'admit-pick',phase:'admit-vote',round:1,revision:room.revision,clue:0,choice};
+  assert.throws(()=>act(second,'admit-back-to-story'),{status:403});
+  act(second,'admit-pick',{choice});
+  act(reader,'admit-back-to-story');
+  assert.equal(snapshot(reader).admit.story.title,'The Mayor’s Prize Pig');
+  assert.equal(snapshot(third).admit.story,undefined);
+  act(second,'set-mode',{remote:true});
+  assert.deepEqual(snapshot(third).admit.story,snapshot(reader).admit.story);
+  act(reader,'admit-open');
+  assert.equal(snapshot(second).admit.choice,choice);
+  assert.equal(snapshot(third).admit.count,1);
+  assert.throws(()=>roomAction(room,third,staleVote,2),{status:409});
+  act(reader,'admit-pick',{choice});
+  act(third,'admit-pick',{choice});
+  assert.equal(snapshot(reader).phase,'admit-clue-ready');
+  act(reader,'admit-back-to-story');
+  act(reader,'admit-open');
+  assert.equal(snapshot(reader).phase,'admit-clue-ready');
+  act(reader,'admit-open');
+  assert.equal(snapshot(reader).admit.clue,1);
+  assert.throws(()=>act(reader,'admit-back-to-story'),{status:409});
+});
+
 test('Admit It gives all twelve players one reading turn and reveals final scores after the last ready-up', () => {
   const url = 'https://playagame.ai';
   const {room,token:first} = newRoom('ABCDE',{game:'admit',rounds:1,name:'Player 1'},0);
@@ -495,6 +529,41 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   assert.equal(next.me.plotAnswers,undefined);
   assert.equal(next.story,snapshot.story + '\n\n' + winner.text);
   assert.notEqual(next.me.task,snapshot.me.task);
+});
+
+test('Lost the Plot closes Undo for every player 45 seconds after the first submission', () => {
+  const {room,token:first} = newRoom('ABCDE',{game:'plot',rounds:5,name:'Host'},0);
+  const second = joinRoom(room,'Riley');
+  const third = joinRoom(room,'Morgan');
+  const snapshot = (token,now) => roomState(room,token,'https://playagame.ai',now);
+  const submit = {action:'submit',phase:'write',round:1,replacements:['0','1','2'].map(choice=>({choice}))};
+  const undo = (token,now) => roomAction(room,token,
+    {action:'plot-undo',phase:'write',round:1,entry:snapshot(token,now).me.plotSubmission.id},now);
+  roomAction(room,first,{action:'advance',phase:'lobby',round:0},2);
+  roomAction(room,first,submit,1000);
+  assert.equal(snapshot(first,1000).me.plotSubmission.undoRemainingMs,45000);
+
+  const savedRoom = structuredClone(room);
+  delete savedRoom.plotUndoUntil;
+  assert.equal(tick(savedRoom,10000),true);
+  assert.equal(tick(savedRoom,12000),false);
+  assert.equal(roomState(savedRoom,first,'https://playagame.ai',12000).me.plotSubmission.undoRemainingMs,43000);
+
+  undo(first,10000);
+  assert.equal(snapshot(first,10000).ready,0);
+  roomAction(room,second,submit,20000);
+  assert.equal(snapshot(second,20000).me.plotSubmission.undoRemainingMs,26000);
+  roomAction(room,first,submit,45999);
+  for (const token of [first,second]) {
+    assert.equal(snapshot(token,45999).me.plotSubmission.undoRemainingMs,1);
+    assert.equal(snapshot(token,46000).me.plotSubmission.undoRemainingMs,0);
+    assert.throws(()=>undo(token,46000),{status:409,message:'The 45-second Undo window has closed.'});
+    assert.equal(snapshot(token,46000).me.submitted,true);
+  }
+  assert.equal(tick(room,47000),false);
+  assert.equal(room.phase,'write');
+  roomAction(room,third,submit,48000);
+  assert.equal(room.phase,'read');
 });
 
 test('all twelve Lost the Plot players get distinct objectives, targets, and choices', () => {

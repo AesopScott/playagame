@@ -6,6 +6,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
 (() => {
   const root = document.querySelector('#game');
   const query = new URLSearchParams(location.search);
+  const loadedRelease = new URL(import.meta.url).searchParams.get('v');
   const definitions = {
     plot: ['Lost the Plot', 'Change three words, read the responses aloud, then vote for the funniest and guess who wrote it.'],
     admit: ['Admit It', 'Match three strange clues to people in the room, then predict who’ll get the most accusations.'],
@@ -29,6 +30,8 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   let pending = false;
   let polling = false;
   let version = 0;
+  let nextReleaseCheck = 0;
+  let updateNotice;
   let draft;
   let admitAccusationOpen = false;
   let roomAudio;
@@ -37,6 +40,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   let chiefBuffer;
   let chiefSource;
   let plotProgress;
+  let plotUndoEndsAt = 0;
   let plotWaitBuffer;
   let plotWaitSource;
   let plotWaitMuted = false;
@@ -213,8 +217,8 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     if (s.me.submitted && s.plotReadAloud) {
       const submission = s.me.plotSubmission;
       return box('Response submitted', `${submission ? `<p class="story-line plot-draft" data-plot-submission>${entryText(submission)}</p>` : ''}
-        <p class="helper">You can undo your response until everyone has submitted.</p><p class="room-count" data-progress></p>
-        <div class="row">${submission ? actionButton('Undo','plot-undo',`data-entry="${safe(submission.id)}"`) : ''}
+        <p class="helper" data-plot-undo-status></p><p class="room-count" data-progress></p>
+        <div class="row">${submission ? actionButton('Undo','plot-undo',`data-entry="${safe(submission.id)}" ${submission.undoRemainingMs ? '' : 'hidden'}`) : ''}
           <button class="button secondary" type="button" data-control="plot-wait-music">Play waiting music</button></div>`);
     }
     if (s.me.submitted) return box('Entry locked', '<p class="helper">Voting opens here when everyone has submitted or time runs out.</p><p class="room-count" data-progress></p>');
@@ -477,18 +481,20 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
 
   function admitScreen(s) {
     const {clue,canRead,story,question,choice,prompt,prediction} = s.admit;
+    const backToStory = canRead && clue === 0
+      ? '<button class="button secondary" type="button" data-control="admit-back-to-story">Back to story</button>' : '';
     switch (s.phase) {
       case 'admit-story':
         if (canRead || s.remote) return box(safe(story.title), `<p class="eyebrow">${safe(story.place)}${s.remote ? '' : ' · Read aloud'}</p>
           <div class="stack">${story.report.split('\n\n').map(paragraph => `<p class="story-line">${safe(paragraph)}</p>`).join('')}</div>
-          ${canRead ? actionButton('CLUES','admit-open') : `<p class="helper">${safe(s.admit.reader)} will open the clues.</p>`}`);
+          ${canRead ? actionButton('Show the Clues','admit-open') : `<p class="helper">${safe(s.admit.reader)} will open the clues.</p>`}`);
         return box('Listen to the clues',`<p>${safe(s.admit.reader)} is reading the case aloud.</p>`);
       case 'admit-clue-ready':
-        if (canRead) return box('Everyone has voted',actionButton('CLUE #' + (clue + 2),'admit-open'));
+        if (canRead) return box('Everyone has voted',actionButton('CLUE #' + (clue + 2),'admit-open') + backToStory);
         return box(s.remote ? 'Everyone has voted' : 'Listen to the clues',`<p>${safe(s.admit.reader)} will open the next clue.</p>`);
       case 'admit-vote':
         return box('Question #' + (clue + 1), `<p class="role-note">${safe(question[1])}</p><h3>${safe(question[2])}</h3>
-          ${choice ? '<p>Vote locked.</p>' : admitPlayers(s,'admit-pick')}${admitCount('voted')}`);
+          ${choice ? '<p>Vote locked.</p>' : admitPlayers(s,'admit-pick')}${admitCount('voted')}${backToStory}`);
       case 'admit-accusation':
         if (prediction) {
           const player = s.players.find(({id}) => id === prediction);
@@ -710,6 +716,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   }
 
   function updateProgress(s) {
+    updateUndoCountdown();
     const clock = root.querySelector('[data-clock]');
     if (clock && s.timeLeft !== null) clock.textContent = Math.floor(s.timeLeft/60) + ':' + String(s.timeLeft%60).padStart(2,'0');
     for (const progress of root.querySelectorAll('[data-progress]')) {
@@ -736,6 +743,21 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     }
     const advance = root.querySelector('[data-min-ready]');
     if (advance) advance.disabled = s.ready < 2 || pending;
+  }
+
+  function updateUndoCountdown() {
+    const status = root.querySelector('[data-plot-undo-status]');
+    if (!status) return;
+    const undo = root.querySelector('[data-control="plot-undo"]');
+    const seconds = Math.max(0,Math.ceil((plotUndoEndsAt - performance.now()) / 1000));
+    if (undo) {
+      undo.hidden = !seconds;
+      const label = `Undo · ${seconds}s`;
+      if (undo.textContent !== label) undo.textContent = label;
+    }
+    const message = seconds ? 'You can undo your response until the countdown ends or everyone submits.'
+      : 'Undo is closed. The reader starts when everyone has submitted.';
+    if (status.textContent !== message) status.textContent = message;
   }
 
   async function enableRoomAudio() {
@@ -860,6 +882,10 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
 
   function render(next) {
     clearTimeout(setupTimer);
+    const submission = next.me.plotSubmission;
+    const undoEndsAt = performance.now() + (submission?.undoRemainingMs ?? 0);
+    plotUndoEndsAt = submission && submission.id === state?.me.plotSubmission?.id
+      ? Math.min(plotUndoEndsAt,undoEndsAt) : undoEndsAt;
     if (state?.code !== next.code || state?.phase !== next.phase || state?.round !== next.round) admitAccusationOpen = false;
     state = next;
     document.body.dataset.game = next.game;
@@ -946,11 +972,13 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     }
     updateProgress(next);
     syncPlotSounds();
+    updateReleaseNotice(next);
   }
 
   function fresh() {
     clearTimeout(setupTimer);
     stopPlotWaitMusic();
+    updateReleaseNotice(null);
     root.innerHTML = (dataGame in definitions ? startPage() : joinPage()) +
       '<p class="error room-error" id="room-error" role="alert" hidden></p>';
     if (!token && dataGame in definitions) loadSetupInvite();
@@ -1005,9 +1033,40 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     return payload;
   }
 
+  function updateReleaseNotice(snapshot) {
+    if (!updateNotice) return;
+    updateNotice.hidden = !token;
+    const writing = ['write','press-write','pitch-write'].includes(snapshot?.phase) && !snapshot.me.submitted;
+    updateNotice.querySelector('.helper').textContent = writing
+      ? 'Submit any draft before reloading so your edits are saved.'
+      : 'Reload to get the update and stay in this room.';
+  }
+
+  async function checkRoomRelease() {
+    if (!loadedRelease || updateNotice || document.hidden || Date.now() < nextReleaseCheck) return;
+    nextReleaseCheck = Date.now() + 30000;
+    try {
+      const response = await fetch('/version.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if (!response.ok) return;
+      const {version:published} = await response.json();
+      if (!token || typeof published !== 'string' || !published || published === loadedRelease) return;
+      updateNotice = document.createElement('aside');
+      updateNotice.className = 'shell panel room-update';
+      updateNotice.setAttribute('aria-label','Game update');
+      updateNotice.innerHTML = '<div role="status"><strong>Game update available</strong><p class="helper"></p></div>' +
+        '<button type="button" class="button secondary">Reload game</button>';
+      updateNotice.querySelector('button').addEventListener('click',() => {
+        if (!pending) location.reload();
+      });
+      updateReleaseNotice(state);
+      root.before(updateNotice);
+    } catch { /* A version check must never interrupt the game. */ }
+  }
+
   async function poll() {
     if (!token || polling || pending) return;
     polling = true;
+    checkRoomRelease();
     const currentVersion = version;
     try {
       const snapshot = await api('/api/state?room=' + encodeURIComponent(code));
@@ -1147,6 +1206,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
         admitAccusationOpen = true;
         // Fall through to submit the undo to the room.
       case 'admit-open':
+      case 'admit-back-to-story':
       case 'admit-pick':
       case 'admit-accuse':
       case 'admit-ready':
@@ -1282,5 +1342,8 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   fresh();
   if (token) poll();
   document.addEventListener('visibilitychange',syncPlotSounds);
-  setInterval(poll,900);
+  setInterval(() => {
+    updateUndoCountdown();
+    poll();
+  },900);
 })();
