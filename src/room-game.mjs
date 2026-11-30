@@ -1,18 +1,12 @@
 import admitCases from './admit-cases.json' with { type: 'json' };
 import pressCases from './press-cases.json' with { type: 'json' };
+import pressSolutions from './press-solutions.json' with { type: 'json' };
 import pitchProducts from './pitch-products.json' with { type: 'json' };
 import { plotDrafts } from './plot-drafts.mjs';
+import { plotStories } from './plot-stories.mjs';
 import { compactWriteIn, normalized, validReplacement } from '../site/assets/write-in.mjs';
 
 const TITLES = { plot: 'Lost the Plot', admit: 'Admit It', press: 'Not My President', pitch: 'I’d Buy That!' };
-const STORIES = [
-  ['The Penguin at the Returns Desk', 'A penguin returned a library book forty years early. It left a brass key on the desk, and the librarian quietly locked the front door.'],
-  ['The Sunday Dinner Incident', 'Grandma invited the family over for Sunday dinner. Everything was going according to plan until someone knocked on the door.'],
-  ['The Last Act', 'The neighborhood held its annual talent show. Nobody expected the final contestant to arrive with a mysterious suitcase.'],
-  ['Breakfast at the Quiet Hotel', 'A family checked into a quiet hotel for the weekend. At breakfast, the manager made a very unusual announcement.'],
-  ['The Supermarket in the Deep End', 'At the grand opening of the town swimming pool, the lifeguard pulled the plug by mistake. The water drained away, revealing a fully stocked supermarket at the bottom. The cashier looked up and yelled, “Finally. Somebody can cover my break.”']
-];
-const PLOT_ROUNDS = 5;
 const PLOT_UNDO_WINDOW = 45_000;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
@@ -40,19 +34,19 @@ function shuffle(items) {
 }
 
 export function newRoom(code, {game, rounds, name, remote = false}, now) {
-  const supportedRounds = game === 'plot' ? [PLOT_ROUNDS,1,3,6] : [1,3,6];
+  const supportedRounds = game === 'plot' ? [1,3,5,6] : [1,3,6];
   if (!Object.hasOwn(TITLES, game) || !supportedRounds.includes(rounds)) {
     throw new GameError('Choose a game and a valid number of rounds.', 400);
   }
   if (typeof remote !== 'boolean') throw new GameError('Choose a valid play mode.',400);
-  if (game === 'plot') rounds = PLOT_ROUNDS;
-  if (game !== 'plot') rounds = 1;
-  const [storyTitle, originalStory] = game === 'plot' ? shuffle(STORIES)[0] : [null, null];
+  const plotStory = game === 'plot' ? shuffle(plotStories)[0] : null;
+  const storyTitle = plotStory?.title ?? null;
+  const originalStory = plotStory?.chapters[0].text ?? null;
   const deck = game === 'admit' ? admitCases
     : game === 'press' ? shuffle(pressCases)
       : game === 'pitch' ? shuffle(pitchProducts) : [];
   const room = {
-    code, game, rounds, remote, storyTitle, originalStory, story: originalStory, history: [],
+    code, game, rounds:1, remote, storyTitle, originalStory, story: originalStory, history: [],
     players: {}, master: null, phase: 'lobby', number: 0, deadline: null,
     admitGroupVote: game === 'admit',
     pressCabinet: game === 'press',
@@ -73,7 +67,7 @@ export function joinRoom(room, value) {
   }
   const token = crypto.randomUUID() + crypto.randomUUID();
   room.players[token] = { name, id: publicId(), points: 0, deductions: 0 };
-  if (partyRounds(room)) room.rounds = Object.keys(room.players).length;
+  if (partyRounds(room) || room.game === 'plot') room.rounds = Object.keys(room.players).length;
   room.master ??= token;
   return token;
 }
@@ -110,10 +104,16 @@ function startRound(room, now, restart = false) {
     }
     room.plotReadAloud = true;
     room.roundReady = {};
-    room.plotDeck ??= shuffle(plotDrafts);
-    const shift = (room.number - 1) * 5;
+    const chapter = room.plotChapters?.[room.number - 1];
+    if (room.plotChapters) {
+      room.story = chapter
+        ? room.plotChapters.slice(0,room.number).map(({text})=>text).join('\n\n')
+        : SUDDEN_DEATH_OPENING;
+    }
+    const drafts = room.plotChapters ? plotDrafts : (room.plotDeck ??= shuffle(plotDrafts));
+    const shift = ((chapter?.number ?? room.number) - 1) * 5;
     Object.values(room.players).forEach((player,i) => {
-      const {objective,...draft} = room.plotDeck[(i + shift) % room.plotDeck.length];
+      const {objective,...draft} = drafts[(i + shift) % drafts.length];
       player.task = objective;
       player.plotDraft = draft;
       delete player.plotAnswers;
@@ -239,6 +239,12 @@ function actPress(room, token, {action,choice,voteTogether}, now) {
   const count = Object.keys(room.players).length;
   if (action === 'press-open' && room.phase === 'press-story') {
     if (token !== reader) throw new GameError('Only the reader can open the crisis.',403);
+    const additions = pressSolutions[room.scene.title];
+    if (additions) {
+      const deck = shuffle([...room.scene.reactions,...additions.map(markedReaction)]);
+      room.press.solutionHands = Object.fromEntries(Object.keys(room.players).map((player,index) =>
+        [player,deck.slice(index * 4,index * 4 + 4)]));
+    }
     room.phase = 'press-write';
   } else if (action === 'press-cabinet' && room.phase === 'press-read') {
     if (token !== reader) throw new GameError('Only the reader can open the cabinet vote.',403);
@@ -339,8 +345,12 @@ function reveal(room) {
     if (points) points[author.id].writeInBonus = entry.writeIns ?? 0;
     else author.points += 3;
     if (room.game === 'plot') {
-      room.story = entry.plotBeat ? room.story + '\n\n' + entry.text : entry.text;
-      room.history.push({ round: room.number, winner: author.name, story: room.story });
+      if (room.plotChapters) {
+        room.history.push({round:room.number,winner:author.name,response:entry.text});
+      } else {
+        room.story = entry.plotBeat ? room.story + '\n\n' + entry.text : entry.text;
+        room.history.push({round:room.number,winner:author.name,story:room.story});
+      }
     }
   }
   if (points) {
@@ -419,6 +429,16 @@ function advance(room, now) {
   switch (room.phase) {
     case 'lobby':
       if (Object.keys(room.players).length < MIN_PLAYERS) throw new GameError('At least three players must join.');
+      if (room.game === 'plot') {
+        const {chapters} = plotStories.find(({title})=>title === room.storyTitle);
+        const count = Object.keys(room.players).length;
+        room.rounds = count;
+        room.originalStory = chapters[0].text;
+        room.plotChapters = Array.from({length:count},(_,index) => {
+          const chapterIndex = Math.round(index * (chapters.length - 1) / (count - 1));
+          return {...chapters[chapterIndex],number:chapterIndex + 1};
+        });
+      }
       startRound(room, now);
       break;
     case 'write':
@@ -448,11 +468,26 @@ function advance(room, now) {
   }
 }
 
-function editReaction(room, {reaction,word,replacement}) {
-  if (!Number.isInteger(reaction) || reaction < 0 || reaction >= room.scene.reactions.length || !Number.isInteger(word)) {
+function markedReaction(template) {
+  const offsets = [];
+  const text = template.replace(/\[([^\]]+)\]/g,(_,word,offset) => {
+    offsets.push(offset - offsets.length * 2);
+    return word;
+  });
+  const targets = [...text.matchAll(words)].flatMap((match,index) => offsets.includes(match.index) ? [index] : []);
+  return {text,targets};
+}
+
+function pressReactions(room, token) {
+  return room.press?.solutionHands?.[token] ?? room.scene.reactions;
+}
+
+function editReaction(room, token, {reaction,word,replacement}) {
+  const reactions = pressReactions(room,token);
+  if (!Number.isInteger(reaction) || reaction < 0 || reaction >= reactions.length || !Number.isInteger(word)) {
     throw new GameError('Pick a reaction and one word to replace.',400);
   }
-  const line = room.scene.reactions[reaction];
+  const line = reactions[reaction];
   if (room.pressCabinet && !line.targets.includes(word)) {
     throw new GameError('Choose one of the three words shown.',400);
   }
@@ -555,7 +590,7 @@ function submit(room, token, data, now) {
   if (room.pitch) {
     entry = buildPitch(room,token,data);
   } else if (room.game === 'press') {
-    entry = editReaction(room,data);
+    entry = editReaction(room,token,data);
     const answer = normalized(entry.text);
     if (Object.values(room.entries).some(other => normalized(other.text) === answer)) {
       throw new GameError('Someone already submitted that answer. Try a different word or phrase.');
@@ -622,7 +657,7 @@ function removePlayer(room, id, now) {
   const remaining = before.length - 1;
 
   if (room.phase === 'lobby') {
-    if (partyRounds(room)) room.rounds = remaining;
+    if (partyRounds(room) || room.game === 'plot') room.rounds = remaining;
     room.removalNotice = {name,outcome:'left'};
     return;
   }
@@ -641,7 +676,8 @@ function removePlayer(room, id, now) {
     delete room.admitAccusations;
     delete room.plotReader;
     delete room.completedStory;
-    if (partyRounds(room)) room.rounds = remaining;
+    delete room.plotChapters;
+    if (partyRounds(room) || room.game === 'plot') room.rounds = remaining;
     room.removalNotice = {name,outcome:'lobby'};
     return;
   }
@@ -809,6 +845,7 @@ function admitState(room, token) {
 export function roomState(room, token, origin, now) {
   const revealed = ['result','final'].includes(room.phase);
   const player = room.players[token];
+  const chapter = room.plotChapters?.[room.number - 1];
   const [ownEntryId,ownEntry] = Object.entries(room.entries).find(([,entry]) => entry.author === token) ?? [];
   const me = {
     name: player.name, id: player.id,
@@ -882,7 +919,7 @@ export function roomState(room, token, origin, now) {
       const {title,place,president,country,report} = room.scene;
       press.story = {title,place,president,country,report};
     }
-    if (room.phase === 'press-write') press.reactions = room.scene.reactions;
+    if (room.phase === 'press-write') press.reactions = pressReactions(room,token);
     if (room.phase === 'final') {
       press.champion = champion;
       press.finalTie = finalTie;
@@ -914,6 +951,8 @@ export function roomState(room, token, origin, now) {
     admit:room.admit ? admitState(room,token) : null,
     pressCabinet:room.pressCabinet ?? false, press, pitch,
     story:room.phase === 'final' ? room.completedStory ?? room.story : room.story,
+    fixedPlot:Boolean(room.plotChapters),
+    plotChapter:chapter ? {number:chapter.number,title:chapter.title,total:room.plotChapters.at(-1).number} : null,
     next:room.phase === 'result' ? afterRound(room) : null,
     suddenDeath:room.game === 'plot' && room.number > room.rounds,
     champion:room.phase === 'final' && room.game === 'plot' ? plotChampion(room) : null,
