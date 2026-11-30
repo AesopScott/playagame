@@ -105,15 +105,14 @@ console.log('Verified unique three-digit invites, repeat visits, delayed joining
 console.log('Verified game-master-only room closure, disabled invites, and retrying closure.');
 
 for (const game of ['plot','admit','press','pitch']) {
-  const rounds = game === 'plot' ? 5 : 1;
   const invite = game === 'pitch' ? invites[4].short : undefined;
-  const {token:first,state:initial} = await api('create',{game,rounds,name:'Release Check A',
+  const {token:first,state:initial} = await api('create',{game,rounds:1,name:'Release Check A',
     ...(invite ? {session:browserSession,short:invite} : {})});
   const room=initial.code;
   const {token:second,state:other} = await api('join',{room:invite ?? room,name:'Release Check B'});
   const {token:third} = await api('join',{room:invite ?? room,name:'Release Check C'});
   assert.equal(initial.canManage,true);
-  assert.equal(initial.rounds,rounds);
+  assert.equal(initial.rounds,1);
   assert.equal(other.canManage,false);
   assert.equal(new URL(initial.joinUrl).origin,origin);
   const state=token=>api('state?room='+room,undefined,token);
@@ -127,6 +126,7 @@ for (const game of ['plot','admit','press','pitch']) {
   const tokens=[first,second,third];
   const drafts=await Promise.all(tokens.map(state));
   if (game==='plot') {
+    assert.ok(drafts.every(item=>item.rounds===tokens.length && item.plotChapter.number===1 && item.story===drafts[0].story));
     assert.equal(new Set(drafts.map(item=>item.me.task)).size,3);
     assert.ok(drafts.every(item=>item.me.plotDraft.edits.length===3 &&
       item.me.plotDraft.edits.every(edit=>edit.options.length===4)));
@@ -214,11 +214,13 @@ for (const game of ['plot','admit','press','pitch']) {
       titles.add(opening.press.story.title);
       await action(cabinet[0],'press-open','press-story',round,{},403);
       await action(reader,'press-open','press-story',round);
-      const {reactions} = (await state(reader)).press;
-      assert.equal(reactions.length,4);
-      assert.ok(reactions.every(line=>line.targets.length===3));
+      const hands = (await Promise.all(tokens.map(state))).map(({press})=>press.reactions);
+      assert.ok(hands.every(hand=>hand.length===4));
+      const options = hands.flat();
+      assert.ok(options.every(line=>line.targets.length===3));
+      assert.equal(new Set(options.map(line=>line.text)).size,tokens.length*4);
       const replacement = 'a turnip-shaped suitcase';
-      const edits = tokens.map((_,i)=>({reaction:i,word:reactions[i].targets[0],replacement}));
+      const edits = hands.map(reactions=>({reaction:0,word:reactions[0].targets[0],replacement}));
       await action(first,'submit','press-write',round,{...edits[0],replacement:' '},400);
       await Promise.all(tokens.map((token,i)=>action(token,'submit','press-write',round,edits[i])));
       const read = await state(reader);
@@ -255,7 +257,7 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.equal(final.phase,'final');
     assert.equal(final.press.champion,firstId);
     assert.deepEqual(final.players.map(player=>player.points),[6,3,0]);
-    console.log('Verified Not My President reader rotation, shared voting, scores, and the finale recording.');
+    console.log('Verified Not My President private solutions, reader rotation, shared voting, scores, and the finale recording.');
     continue;
   }
   if (game==='pitch') {
@@ -335,6 +337,8 @@ for (const game of ['plot','admit','press','pitch']) {
     index === 0 ? {choice:'custom',customWord:'a suspicious flamingo'} : {choice:String(index)},
     {choice:'0'},{choice:'1'}
   ]});
+  const rounds = tokens.length;
+  const chapters = [1,7,12];
   let story = drafts[0].story;
   for (let round=1; round<=rounds; round++) {
     if (round===1) {
@@ -386,10 +390,11 @@ for (const game of ['plot','admit','press','pitch']) {
       assert.equal(result.result.winner,firstEntry.id);
       assert.equal(result.result.points[initial.me.id].writeInBonus,1);
       assert.deepEqual(result.me.authorGuess,{correct:true,author:initial.me.name});
-      assert.equal(result.story,story + '\n\n' + firstEntry.text);
+      assert.equal(result.plotChapter.number,chapters[round-1]);
+      assert.equal(result.story,story);
+      assert.ok(!result.story.includes(firstEntry.text));
       assert.ok(result.entries.some(entry=>entry.text.includes('a suspicious flamingo')));
       assert.ok(result.entries.every(entry=>entry.changes.length===3));
-      story = result.story;
     }
     if (round < rounds) {
       await action(first,'ready','result',round);
@@ -398,7 +403,10 @@ for (const game of ['plot','admit','press','pitch']) {
       await action(third,'ready','result',round);
       const next = await state(third);
       assert.equal(next.phase,'write');
-      assert.equal(next.story,story);
+      assert.equal(next.plotChapter.number,chapters[round]);
+      assert.equal(next.story.split('\n\n').length,round+1);
+      assert.ok(next.story.startsWith(story + '\n\n'));
+      story = next.story;
     }
   }
   const final = await state(third);

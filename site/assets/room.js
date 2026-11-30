@@ -58,7 +58,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   function startPage() {
     const [title, description] = definitions[dataGame];
     const fixedRounds = {
-      plot: '<p class="helper">5 rounds per plot</p><input type="hidden" name="rounds" value="5">',
+      plot: '<p class="helper">One story round per player, ending with the final chapter.</p><input type="hidden" name="rounds" value="1">',
       admit: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">',
       press: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">',
       pitch: '<p class="helper">1 round per player</p><input type="hidden" name="rounds" value="1">'
@@ -104,11 +104,13 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   function scenePanel(s) {
     if (s.game === 'plot') {
       const title = s.phase === 'final' ? s.storyTitle : 'Story';
+      const chapter = s.phase !== 'final' && s.plotChapter
+        ? `<p class="eyebrow">Chapter ${s.plotChapter.number} of ${s.plotChapter.total} · ${safe(s.plotChapter.title)}</p>` : '';
       const parts = s.story.split('\n\n');
       const earlier = s.phase !== 'final' && parts.length > 1
         ? `<details class="plot-history"><summary>Earlier in the story</summary><p class="story-line">${safe(parts.slice(0,-1).join('\n\n'))}</p></details>` : '';
       const visible = earlier ? parts.at(-1) : s.story;
-      return `<aside class="brief"><h2>${safe(title)}</h2><p class="story-line">${safe(visible)}</p>${earlier}</aside>`;
+      return `<aside class="brief">${chapter}<h2>${safe(title)}</h2><p class="story-line">${safe(visible)}</p>${earlier}</aside>`;
     }
     const scene = s.scene;
     let extras;
@@ -938,7 +940,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
         const right = next.phase === 'write' ? writing(next) : next.phase === 'read' ? reading(next) : next.phase === 'vote' ? voting(next) : results(next);
         const roundLabel = next.suddenDeath ? 'Sudden death' : 'Round ' + next.round + ' of ' + next.rounds;
         const plotTitle = next.plotReadAloud && next.phase !== 'final' ? (next.suddenDeath ? 'Sudden death' : 'Plot #' + next.round) : null;
-        root.innerHTML = `${heading(label,plotTitle ?? next.title,plotTitle ? '' : `<p>${roundLabel} ${countdown}</p>`)}
+        root.innerHTML = `${heading(label,plotTitle ?? next.title,plotTitle && !next.plotChapter ? '' : `<p>${roundLabel} ${countdown}</p>`)}
           <div class="round-grid">${left}${right}</div>`;
       }
       const controls = '<div class="room-management" id="room-management"></div>';
@@ -1295,11 +1297,13 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
         fresh();
         break;
       case 'save': {
-        const text = state.storyTitle + '\n\nOriginal story\n' + state.originalStory + '\n\n' +
-          state.history.map(item => {
-            const label = item.round > state.rounds ? 'Sudden death ' + (item.round - state.rounds) : 'Round ' + item.round;
-            return label + ' · ' + item.winner + '\n' + item.story;
-          }).join('\n\n');
+        const winners = state.history.map(item => {
+          const label = item.round > state.rounds ? 'Sudden death ' + (item.round - state.rounds) : 'Round ' + item.round;
+          return label + ' · ' + item.winner + '\n' + (item.response ?? item.story);
+        }).join('\n\n');
+        const text = state.fixedPlot
+          ? state.storyTitle + '\n\n' + state.story + '\n\nFunniest responses\n\n' + winners
+          : state.storyTitle + '\n\nOriginal story\n' + state.originalStory + '\n\n' + winners;
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([text],{type:'text/plain'}));
         link.download = 'lost-the-plot.txt';

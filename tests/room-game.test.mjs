@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import legacyDecks from '../src/party-scenarios.json' with { type: 'json' };
+import { plotStories } from '../src/plot-stories.mjs';
 import { newRoom, joinRoom, roomAction, roomState, tick } from '../src/room-game.mjs';
 
 function openPlotBallot(room, reader, now) {
@@ -57,6 +58,7 @@ test('removing an active player restarts the plot round and invalidates the old 
   const third = joinRoom(room,'Casey');
   const guest = joinRoom(room,'Morgan');
   roomAction(room,host,{action:'advance',phase:'lobby',round:0},0);
+  const opening = roomState(room,host,'https://playagame.ai',0);
   room.players[host].points = 4;
   const draft = {action:'submit',phase:'write',round:1,replacements:[{choice:'0'},{choice:'0'},{choice:'0'}]};
   roomAction(room,host,draft,1);
@@ -64,6 +66,9 @@ test('removing an active player restarts the plot round and invalidates the old 
   const state = roomState(room,host,'https://playagame.ai',2);
   assert.equal(state.phase,'write');
   assert.equal(state.round,1);
+  assert.equal(state.rounds,opening.rounds);
+  assert.deepEqual(state.plotChapter,opening.plotChapter);
+  assert.equal(state.story,opening.story);
   assert.equal(state.me.submitted,false);
   assert.equal(state.players[0].points,4);
   assert.equal(state.revision,1);
@@ -76,6 +81,9 @@ test('removing an active player restarts the plot round and invalidates the old 
   assert.equal(room.number,0);
   assert.equal(room.players[host].points,0);
   assert.equal(room.story,room.originalStory);
+  joinRoom(room,'Jordan');
+  roomAction(room,host,{action:'advance',phase:'lobby',round:0,revision:2},5);
+  assert.deepEqual(room.plotChapters.map(({number})=>number),[1,7,12]);
 });
 
 test('Admit It preserves a removed culprit in the revealed case and skips their future reading turn', () => {
@@ -162,6 +170,8 @@ test('Not My President replaces one marked word with a phrase and supports exist
   assert.equal(snapshot(second).press.canRead,false);
   assert.throws(()=>act(second,'press-open'),{status:403});
   act(first,'press-open');
+  // Simulate a crisis already open before private solutions were introduced.
+  delete room.press.solutionHands;
   const {text,targets} = snapshot(first).press.reactions[0];
   const match = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)][targets[0]];
   const edit = {reaction:0,word:targets[0],replacement:'a ceremonial kazoo'};
@@ -212,7 +222,7 @@ test('Not My President replaces one marked word with a phrase and supports exist
   assert.equal(room.number,2);
 });
 
-test('Not My President plays one distinct crisis for every player and reveals the final winner', () => {
+test('Not My President gives all 12 players distinct solutions in every crisis and reveals the final winner', () => {
   const {room,token:first} = newRoom('ABCDE',{game:'press',rounds:1,name:'Player 1'},0);
   const tokens = [first,...Array.from({length:11},(_,index)=>joinRoom(room,'Player ' + (index+2)))];
   const act = (token,action,data={})=>roomAction(room,token,{action,phase:room.phase,round:room.number,...data},2);
@@ -224,8 +234,25 @@ test('Not My President plays one distinct crisis for every player and reveals th
     assert.equal(snapshot(reader).press.canRead,true);
     titles.add(snapshot(reader).press.story.title);
     act(reader,'press-open');
+    const states = tokens.map(snapshot);
+    const hands = states.map(state=>state.press.reactions);
+    assert.ok(hands.every(hand=>hand.length===4));
+    assert.ok(states.every(state=>state.scene===null && !Object.hasOwn(state.press,'solutionHands')));
+    const options = hands.flat();
+    assert.equal(new Set(options.map(({text})=>text.normalize('NFC').toLowerCase().replaceAll('’', "'"))).size,48);
+    for (const {text,targets} of options) {
+      const matches = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)];
+      assert.doesNotMatch(text,/[\[\]]/);
+      assert.equal(new Set(targets).size,3);
+      assert.ok(targets.every(index=>Number.isInteger(index) && matches[index]));
+    }
     for (const [index, token] of tokens.entries()) {
-      act(token,'submit',{reaction:0,word:room.scene.reactions[0].targets[0],replacement:replacements[index]});
+      const {text,targets} = hands[index][0];
+      const word = targets[0];
+      const match = [...text.matchAll(/\p{L}+(?:[’'-]\p{L}+)*/gu)][word];
+      const replacement = 'a ceremonial ' + replacements[index];
+      act(token,'submit',{reaction:0,word,replacement});
+      assert.equal(snapshot(token).me.pressSubmission.text,text.slice(0,match.index)+replacement+text.slice(match.index+match[0].length));
     }
     act(reader,'press-cabinet',{voteTogether:true});
     assert.equal(snapshot(reader).entries.length,tokens.length);
@@ -431,7 +458,7 @@ test('I’d Buy That! deals private choices to twelve players and rejects matchi
   assert.equal(snapshot(second).me.submitted,true);
 });
 
-test('Lost the Plot submits three replacements and carries the winning passage forward', () => {
+test('Lost the Plot scores three replacements and advances the written story independently', () => {
   const url = 'https://playagame.ai';
   const {room,token:first}=newRoom('ABCDE',{game:'plot',rounds:3,name:'Ames'},0);
   const second=joinRoom(room,'Bo');
@@ -520,6 +547,7 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   assert.equal(result.result.points[result.players[0].id].writeInBonus,2);
   assert.equal(result.result.points[result.players[1].id].writeInBonus,0);
   assert.equal(result.result.winner,winner.id);
+  assert.equal(result.story,snapshot.story);
   assert.deepEqual(result.me.authorGuess,{correct:false,author:'Bo'});
   assert.deepEqual(result.me.plotVote,{choice:secondEntry,guessedAuthor:'Cy'});
   assert.deepEqual(roomState(room,second,url,3).me.authorGuess,{correct:true,author:'Ames'});
@@ -537,7 +565,10 @@ test('Lost the Plot submits three replacements and carries the winning passage f
   assert.equal(next.round,2);
   assert.equal(next.readyForRound,0);
   assert.equal(next.me.plotAnswers,undefined);
-  assert.equal(next.story,snapshot.story + '\n\n' + winner.text);
+  assert.equal(next.plotChapter.number,7);
+  assert.equal(next.story,snapshot.story + '\n\n' + room.plotChapters[1].text);
+  assert.ok(!next.story.includes(winner.text));
+  assert.equal(room.history[0].response,winner.text);
   assert.notEqual(next.me.task,snapshot.me.task);
 });
 
@@ -579,14 +610,15 @@ test('Lost the Plot closes Undo for every player 45 seconds after the first subm
 test('all twelve Lost the Plot players get distinct objectives, targets, and choices', () => {
   const url = 'https://playagame.ai';
   const {room,token:first} = newRoom('ABCDE',{game:'plot',rounds:6,name:'Player 1'},0);
-  assert.equal(room.rounds,5);
   const players = [first,...Array.from({length:11},(_,index)=>joinRoom(room,'Player ' + (index+2)))];
+  assert.equal(room.rounds,12);
   const objectivesSeen = players.map(()=>new Set());
   roomAction(room,first,{action:'advance',phase:'lobby',round:0},0);
 
   for (let round=1; round<=room.rounds; round++) {
     const started = (round-1)*100_000;
     const snapshots = players.map(token=>roomState(room,token,url,started));
+    assert.ok(snapshots.every(({plotChapter})=>plotChapter.number===round));
     const objectives = snapshots.map(({me})=>me.task);
     const slots = snapshots.flatMap(({me})=>me.plotDraft.edits);
     const targets = slots.map(slot=>slot.target.toLowerCase());
@@ -616,7 +648,36 @@ test('all twelve Lost the Plot players get distinct objectives, targets, and cho
   }
 });
 
-test('Lost the Plot finishes five story rounds and continues a tie until one player wins', () => {
+test('Lost the Plot selects ordered chapters from every storyline for each room size', () => {
+  assert.equal(new Set(plotStories.map(({title})=>title)).size,5);
+  for (const storyline of plotStories) {
+    assert.equal(storyline.chapters.length,12);
+    assert.equal(new Set(storyline.chapters.map(({title})=>title)).size,12);
+    for (let count=3; count<=12; count++) {
+      const {room,token} = newRoom('ABCDE',{game:'plot',rounds:1,name:'Player 1'},0);
+      room.storyTitle = storyline.title;
+      for (let index=2; index<=count; index++) joinRoom(room,'Player ' + index);
+      roomAction(room,token,{action:'advance',phase:'lobby',round:0},0);
+      const numbers = room.plotChapters.map(({number})=>number);
+      assert.equal(room.rounds,count);
+      assert.equal(numbers.length,count);
+      assert.equal(numbers[0],1);
+      assert.equal(numbers.at(-1),12);
+      assert.ok(numbers.slice(1).every((number,index)=>number > numbers[index]));
+      for (const {number,title,text} of room.plotChapters) {
+        assert.deepEqual({title,text},storyline.chapters[number - 1]);
+      }
+      const snapshot = roomState(room,token,'https://playagame.ai',0);
+      assert.equal(snapshot.story,storyline.chapters[0].text);
+      assert.equal(snapshot.plotChapter.number,1);
+      assert.ok(!Object.hasOwn(snapshot,'plotChapters'));
+      if (count===6) assert.deepEqual(numbers,[1,3,5,8,10,12]);
+      if (count===8) assert.deepEqual(numbers,[1,3,4,6,7,9,10,12]);
+    }
+  }
+});
+
+test('Lost the Plot finishes on chapter twelve and keeps the ending through tiebreakers', () => {
   const url = 'https://playagame.ai';
   const {room,token:first} = newRoom('ABCDE',{game:'plot',rounds:5,name:'Ames'},0);
   const second = joinRoom(room,'Bo');
@@ -639,11 +700,11 @@ test('Lost the Plot finishes five story rounds and continues a tie until one pla
       roomAction(room,token,{action:'vote',phase:'vote',round,choice:byAuthor[pick],guess:room.players[guess].id},0);
     }
     assert.equal(snapshot().result.winner,byAuthor[winner]);
-    if (snapshot().phase !== 'final') assert.equal(snapshot().story,story + '\n\n' + room.entries[byAuthor[winner]].text);
+    if (snapshot().phase !== 'final') assert.equal(snapshot().story,story);
   }
 
   advance();
-  for (const [winner,runnerUp] of [[first,third],[second,first],[first,third],[second,third]]) {
+  for (const [winner,runnerUp] of [[first,third],[second,first]]) {
     playRound(winner,runnerUp);
     assert.equal(snapshot().next,'round');
     markEveryoneReady(room,tokens,0);
@@ -651,7 +712,8 @@ test('Lost the Plot finishes five story rounds and continues a tie until one pla
   playRound(third,second);
   const completedStory = snapshot().story;
   assert.equal(snapshot().next,'sudden-death');
-  assert.equal(completedStory.split('\n\n').length,6);
+  assert.equal(snapshot().plotChapter.number,12);
+  assert.equal(completedStory,room.plotChapters.map(({text})=>text).join('\n\n'));
   markEveryoneReady(room,tokens,0);
   assert.equal(snapshot().suddenDeath,true);
   assert.notEqual(snapshot().story,completedStory);
@@ -665,5 +727,5 @@ test('Lost the Plot finishes five story rounds and continues a tie until one pla
   assert.equal(snapshot().phase,'final');
   assert.equal(snapshot().champion,'Bo');
   assert.equal(snapshot().story,completedStory);
-  assert.deepEqual(snapshot().players.map(player=>player.points),[7,9,6]);
+  assert.deepEqual(snapshot().players.map(player=>player.points),[5,7,4]);
 });
