@@ -54,6 +54,14 @@ export class PartyRoom extends DurableObject {
             return {closed:true};
           }
           if (room.phase === 'closed') throw new GameError('The game master ended this room.',404);
+          if (operation === 'watch') {
+            const encoder = new TextEncoder();
+            if (!room.watchKey || !crypto.subtle.timingSafeEqual(encoder.encode(token),encoder.encode(room.watchKey))) {
+              throw new GameError('Open the TV link shared by the game master.',401);
+            }
+            if (tick(room,now)) this.#save(room);
+            return roomState(room,null,origin,now);
+          }
           if (operation === 'join') {
             token = joinRoom(room,data.name);
           } else {

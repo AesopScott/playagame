@@ -18,9 +18,10 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   const dataGame = document.body.dataset.game;
   const shortKey = code => 'playagame-invite-room-' + code;
   const short = query.get('invite') || '';
+  const watching = query.get('tv') === '1';
   const remember = (code, token) => localStorage.setItem(roomKey(code), token);
   let code = query.get('room')?.toUpperCase() || (short && localStorage.getItem(shortKey(short))) || '';
-  let token = code ? localStorage.getItem(roomKey(code)) : '';
+  let token = watching ? location.hash.slice(1) : code ? localStorage.getItem(roomKey(code)) : '';
   let setupInvite;
   let setupTimer;
   let state;
@@ -184,7 +185,14 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   }
 
   function roomSettings(s) {
-    if (!s.canManage || s.phase === 'final') return '';
+    if (!s.canManage) return '';
+    const tv = s.watchUrl
+      ? `<a class="button secondary" href="${safe(s.watchUrl)}" target="_blank" rel="noopener noreferrer">Open TV view ↗</a>
+        <button class="button secondary" type="button" data-control="share-tv-link">Share TV link</button>
+        <span class="helper" data-tv-link-status role="status"></span>`
+      : '<button class="button secondary" type="button" data-control="watch-link">Watch on TV</button>';
+    const tvTools = `<div class="room-tv-tools">${tv}</div>`;
+    if (s.phase === 'final') return tvTools;
     const players = s.players.filter(player => player.id !== s.me.id);
     const removalHelp = players.length < 3 ? '<p class="helper">With fewer than three players left, the room returns to the lobby for a new game.</p>'
       : s.phase === 'result' ? '' : '<p class="helper">The current round restarts. Scores from completed rounds are kept.</p>';
@@ -202,7 +210,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
       <button class="button secondary" type="button" data-control="set-mode">
         ${s.remote ? 'Switch to in-person play' : 'Switch to remote play'}
       </button>
-    </div>${removal}`;
+    </div>${removal}${tvTools}`;
   }
 
   function playerRemovalNotice(notice) {
@@ -377,12 +385,12 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
 
   function reading(s) {
     const {index,count,text,active} = s.reading;
-    const instructions = s.remote
+    const instructions = s.me === null ? '' : s.remote
       ? active ? 'Give everyone time to read before moving on.' : 'The round leader will move on when everyone has had time to read.'
       : 'Read this response out loud.';
     return `<section class="panel stack" data-reader>
       <h2 tabindex="-1">Response ${index + 1} of ${count}</h2>
-      <p class="helper">${instructions}</p>
+      ${instructions ? `<p class="helper">${instructions}</p>` : ''}
       <p class="story-line plot-draft">${safe(text)}</p>
       ${active ? `<div class="row">
         ${index ? '<button class="button secondary" type="button" data-control="read-back">BACK</button>' : ''}
@@ -729,6 +737,108 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     }
   }
 
+  function tvBrief(s) {
+    if (s.game === 'plot') return scenePanel(s);
+    const story = s.admit?.story ?? s.press?.story ?? s.pitch?.product ?? s.scene;
+    if (!story) return '';
+    return `<section class="brief stack">
+      ${story.place ? `<p class="eyebrow">${safe(story.place)}</p>` : ''}
+      <h2>${safe(story.title)}</h2>
+      ${story.president ? `<p><strong>${safe(story.president)}</strong> · ${safe(story.country)}</p>` : ''}
+      <p class="story-line">${safe(story.report)}</p>
+    </section>`;
+  }
+
+  function tvTally(players, points, unit) {
+    return `<ol class="room-entries tv-tally">${[...players].sort((a,b)=>points(b)-points(a)).map(player => {
+      const count = points(player);
+      return `<li class="room-result entry-meta"><strong>${safe(player.name)}</strong><span>${count} ${unit}${count === 1 ? '' : 's'}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  function tvEntries(s, title, kind, intro = '') {
+    const revealed = ['result','final'].includes(s.phase);
+    const entries = revealed ? [...s.entries].sort((a,b)=>b.votes-a.votes) : s.entries;
+    return box(title,intro + `<ol class="room-entries tv-entries">${entries.map(entry => {
+      const label = revealed ? safe(entry.author) : kind + ' ' + entry.letter;
+      const winner = s.game === 'plot' && entry.id === s.result?.winner;
+      const pitchPoints = s.game === 'pitch' && revealed ? ` · ${entry.votes + entry.customEntries} points` : '';
+      const count = revealed ? `<span>${entry.votes} ${entry.votes === 1 ? 'vote' : 'votes'}${pitchPoints}</span>` : '';
+      return `<li class="room-result"><div class="entry-meta"><strong>${label}${winner ? ' · Funniest response' : ''}</strong>${count}</div>
+        ${s.game === 'pitch' ? pitchParts(entry.text.split('\n')) : `<div class="ballot-line">${entryText(entry)}</div>`}</li>`;
+    }).join('')}</ol>`);
+  }
+
+  function tvAdmit(s) {
+    const {clue,question,count,reader,prompt,tallies,culpritName,culpritReveal} = s.admit;
+    switch (s.phase) {
+      case 'admit-story': return box('The case',`<p>${safe(reader)} will open the clues.</p>`);
+      case 'admit-vote':
+      case 'admit-clue-ready': {
+        const progress = s.phase === 'admit-vote' ? `${count} of ${s.players.length} voted` : `${safe(reader)} will open the next clue.`;
+        return box('Clue ' + (clue + 1),`<p>${safe(question[1])}</p><h3>${safe(question[2])}</h3><p class="helper">${progress}</p>`);
+      }
+      case 'admit-accusation': return box('Solve the Crime',`<p>${safe(prompt)}</p><p class="helper">${count} of ${s.players.length} accusations submitted</p>`);
+      case 'admit-reveal': return box('Clue ' + (clue + 1) + ' results',
+        `<h3>${safe(question[2])}</h3>` + tvTally(s.players,player=>tallies[player.id],'vote'));
+      case 'result': {
+        const culprit = culpritName ?? s.players.find(player=>player.id === s.result.culpritId)?.name;
+        const correct = s.players.filter(player=>s.result.correct.includes(player.id)).map(player=>safe(player.name));
+        return box(safe(culprit + ' ' + (culpritReveal ?? 'is the culprit')),
+          `<p><strong>Correct predictions</strong><br>${correct.length ? correct.join(', ') : 'Nobody guessed correctly.'}</p>
+          <h3>Points this round</h3>` + tvTally(s.players,({id})=>s.result.scores[id].questionPoints + s.result.scores[id].culpritPoints,'point'));
+      }
+    }
+  }
+
+  function tvProgress(s) {
+    if (s.phase === 'lobby') return box('Players',`<ul class="room-roster">${s.players.map(player=>`<li>${safe(player.name)}</li>`).join('')}</ul>
+      <p class="helper">Waiting for the game master to start.</p>`);
+    if (s.phase === 'final') {
+      const winner = s.players.find(player=>player.id === (s.admit?.champion ?? s.press?.champion ?? s.pitch?.champion));
+      const champion = s.champion ?? winner?.name;
+      const title = champion ? safe(champion) + (s.admit ? ' is the Master Detective' : ' wins!') : 'Final standings';
+      const accused = s.admit?.mostAccused;
+      const summary = accused ? `<p><strong>Most accused</strong> · ${accused.names.map(safe).join(', ')} · ${accused.count}</p>` : '';
+      const scores = box(title,tvTally(s.players,player=>player.points,'point') + summary);
+      return s.game === 'plot' ? scores + tvEntries(s,'Last round results','Response') : scores;
+    }
+    if (s.admit) return tvAdmit(s);
+    if (s.reading) return reading(s);
+    const kind = s.game === 'pitch' ? 'Pitch' : s.game === 'press' ? 'Solution' : 'Response';
+    if (s.phase === 'result') return tvEntries(s,'Round results',kind, tvTally(s.players,player=>player.points,'point'));
+    if (s.phase.endsWith('-story') || s.phase === 'pitch-brief') {
+      const reader = s.press?.reader ?? s.pitch?.reader;
+      return box('Round briefing',`<p>${safe(reader)} is reading to the room.</p>`);
+    }
+    if (s.phase.endsWith('write')) return box('Players are writing',`<p class="room-count">${s.ready} of ${s.players.length} submitted</p>`);
+    if (s.phase.endsWith('vote')) {
+      return tvEntries(s,'Voting is open',kind,`<p class="room-count">${s.voted} of ${s.players.length} voted</p>`);
+    }
+    return tvEntries(s,'Read the ' + kind.toLowerCase() + 's',kind);
+  }
+
+  function renderTV(next) {
+    const key = JSON.stringify(next);
+    if (key === displayed) return;
+    const stageChanged = state?.phase !== next.phase || state?.round !== next.round || state?.admit?.clue !== next.admit?.clue
+      || state?.reading?.index !== next.reading?.index;
+    state = next;
+    displayed = key;
+    document.body.dataset.game = next.game;
+    const round = next.suddenDeath ? 'Sudden death' : `Round ${next.round} of ${next.rounds}`;
+    const label = next.phase === 'lobby' ? 'Lobby' : next.phase === 'final' ? 'Final standings' : round;
+    const showBrief = !['lobby','final'].includes(next.phase) && (next.game === 'plot' || next.phase.endsWith('-story')
+      || next.phase === 'pitch-brief' || next.phase.endsWith('write'));
+    const brief = showBrief ? tvBrief(next) : '';
+    const smallList = next.entries.length <= 3;
+    const layout = brief && smallList ? 'tv-stage round-grid' : 'tv-stage stack';
+    root.innerHTML = `${heading('TV view · ' + label,next.title)}
+      <div class="${layout}">${brief}<div class="stack">${tvProgress(next)}</div></div>
+      <p class="error room-error" id="room-error" role="alert" hidden></p>`;
+    if (stageChanged) window.scrollTo(0,0);
+  }
+
   function updateProgress(s) {
     updateUndoCountdown();
     const clock = root.querySelector('[data-clock]');
@@ -895,6 +1005,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   }
 
   function render(next) {
+    if (watching) return renderTV(next);
     clearTimeout(setupTimer);
     const submission = next.me.plotSubmission;
     const undoEndsAt = performance.now() + (submission?.undoRemainingMs ?? 0);
@@ -977,7 +1088,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
       controls.innerHTML = management(next);
       controls.hidden = !controls.hasChildNodes();
     }
-    const modeKey = JSON.stringify([next.canManage,next.remote,next.phase,next.players.length]);
+    const modeKey = JSON.stringify([next.canManage,next.remote,next.phase,next.players.length,next.watchUrl]);
     if (modeKey !== displayedMode) {
       displayedMode = modeKey;
       const control = root.querySelector('#room-play-mode');
@@ -990,6 +1101,13 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   }
 
   function fresh() {
+    if (watching) {
+      document.body.classList.add('tv-view');
+      root.innerHTML = heading('PlayAGame.ai','Watch on TV') +
+        (token && code ? '<p>Connecting to the game room…</p>' : '<p>Open the TV link shared by the game master.</p>') +
+        '<p class="error room-error" id="room-error" role="alert" hidden></p>';
+      return;
+    }
     clearTimeout(setupTimer);
     stopPlotWaitMusic();
     updateReleaseNotice(null);
@@ -1050,7 +1168,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
   function updateReleaseNotice(snapshot) {
     if (!updateNotice) return;
     updateNotice.hidden = !token;
-    const writing = ['write','press-write','pitch-write'].includes(snapshot?.phase) && !snapshot.me.submitted;
+    const writing = ['write','press-write','pitch-write'].includes(snapshot?.phase) && snapshot.me && !snapshot.me.submitted;
     updateNotice.querySelector('.helper').textContent = writing
       ? 'Submit any draft before reloading so your edits are saved.'
       : 'Reload to get the update and stay in this room.';
@@ -1083,13 +1201,16 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     checkRoomRelease();
     const currentVersion = version;
     try {
-      const snapshot = await api('/api/state?room=' + encodeURIComponent(code));
-      if (currentVersion === version) render(snapshot);
+      const snapshot = await api('/api/' + (watching ? 'watch' : 'state') + '?room=' + encodeURIComponent(code));
+      if (currentVersion === version) {
+        render(snapshot);
+        if (watching) error('');
+      }
     } catch (problem) {
       if (currentVersion !== version) return;
-      if ([401,404].includes(problem.status)) {
+      if ([401,404].includes(problem.status) || (watching && problem.status === 400)) {
         if (chiefSource) chiefSource.stop();
-        localStorage.removeItem(roomKey(code));
+        if (!watching) localStorage.removeItem(roomKey(code));
         token = '';
         state = null;
         displayed = null;
@@ -1170,6 +1291,23 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
     if (!button) return;
     const index = Number(button.dataset.index);
     switch (button.dataset.control) {
+      case 'watch-link':
+        await act('action',actionData('watch-link'),button);
+        root.querySelector('.room-tv-tools a')?.focus();
+        break;
+      case 'share-tv-link': {
+        const feedback = root.querySelector('[data-tv-link-status]');
+        try {
+          if (navigator.share) await navigator.share({title:state.title + ' · TV view',url:state.watchUrl});
+          else {
+            await navigator.clipboard.writeText(state.watchUrl);
+            feedback.textContent = 'TV link copied.';
+          }
+        } catch (problem) {
+          if (problem.name !== 'AbortError') feedback.textContent = 'Copy the Open TV view link to share it.';
+        }
+        break;
+      }
       case 'plot-back':
         error('');
         changePlotStep(plotProgress.step - 1);
@@ -1357,7 +1495,7 @@ import { compactWriteIn, maxReplacementLength, validReplacement } from './write-
 
   fresh();
   if (token) poll();
-  document.addEventListener('visibilitychange',syncPlotSounds);
+  if (!watching) document.addEventListener('visibilitychange',syncPlotSounds);
   setInterval(() => {
     updateUndoCountdown();
     poll();
