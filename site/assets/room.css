@@ -7,6 +7,14 @@
 .room-result { display: grid; gap: 7px; }
 .room-management { margin-block: 0 18px; }
 .room-mode { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; margin-bottom:16px; }
+.room-tv-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:16px; }
+.tv-view .game-main { width:min(1560px, calc(100% - 36px)); padding-block:clamp(16px, 3vw, 40px); }
+.tv-stage { font-size:clamp(1.1rem, 1.65vw, 1.55rem); }
+.tv-stage .room-result, .tv-stage .brief { overflow-wrap:anywhere; }
+.tv-stage .plot-draft { font-size:inherit; }
+.tv-stage .tv-tally { grid-template-columns:repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.tv-stage .tv-entries { grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:12px; }
+.tv-stage .pitch-parts dt { font-size:.8em; }
 .room-player-tools, .room-removal { margin-bottom:16px; }
 .room-player-tools summary { cursor:pointer; min-height:44px; padding-block:10px; }
 .room-player-tools form { padding-bottom:12px; max-width:420px; }

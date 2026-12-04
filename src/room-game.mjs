@@ -725,8 +725,12 @@ function removePlayer(room, id, now) {
 
 export function roomAction(room, token, data, now) {
   const action = data.action;
-  if (['advance','transfer','set-mode','remove-player'].includes(action) && token !== room.master) {
+  if (['advance','transfer','set-mode','remove-player','watch-link'].includes(action) && token !== room.master) {
     throw new GameError('Only the current game master can do that.',403);
+  }
+  if (action === 'watch-link') {
+    room.watchKey ??= crypto.randomUUID() + crypto.randomUUID();
+    return;
   }
   if (action === 'set-mode') {
     if (room.phase === 'final') throw new GameError('This game has ended.');
@@ -798,6 +802,7 @@ function mostAccused(room) {
 }
 
 function admitState(room, token) {
+  const watching = token === null;
   const {clue,ballots,predictions,ready,champion,finalTie} = room.admit;
   const {title,place,report,traits,predictionPrompt} = room.scene;
   const reader = roundReader(room);
@@ -805,9 +810,12 @@ function admitState(room, token) {
     clue, reader:member(room,reader)?.name, canRead:reader === token,
     count:Object.keys(ready).length, ready:Object.hasOwn(ready,token)
   };
+  if ((watching && room.phase !== 'final') || (room.phase === 'admit-story' && (info.canRead || room.remote))) {
+    info.story = {title,place,report};
+  }
   switch (room.phase) {
-    case 'admit-story':
-      if (info.canRead || room.remote) info.story = {title,place,report};
+    case 'admit-clue-ready':
+      if (watching) info.question = traits[clue];
       break;
     case 'admit-vote':
       info.question = traits[clue];
@@ -844,19 +852,21 @@ function admitState(room, token) {
 
 export function roomState(room, token, origin, now) {
   const revealed = ['result','final'].includes(room.phase);
+  const watching = token === null;
+  const canManage = token === room.master;
   const player = room.players[token];
   const chapter = room.plotChapters?.[room.number - 1];
   const [ownEntryId,ownEntry] = Object.entries(room.entries).find(([,entry]) => entry.author === token) ?? [];
-  const me = {
+  const me = watching ? null : {
     name: player.name, id: player.id,
     submitted: Boolean(ownEntry),
     voted: Object.hasOwn(room.votes,token),
     roundReady: Object.hasOwn(room.roundReady ?? {},token)
   };
-  if (room.game === 'press' && ownEntry && !revealed) {
+  if (me && room.game === 'press' && ownEntry && !revealed) {
     me.pressSubmission = {text:ownEntry.text,change:ownEntry.change};
   }
-  if (room.phase === 'write' && room.game === 'plot') {
+  if (me && room.phase === 'write' && room.game === 'plot') {
     me.task = player.task;
     me.plotDraft = player.plotDraft;
     if (room.plotReadAloud) {
@@ -865,26 +875,27 @@ export function roomState(room, token, origin, now) {
       else me.plotAnswers = player.plotAnswers;
     }
   }
-  if (room.phase === 'write' && room.game === 'admit' && !room.admitGroupVote) {
+  if (me && room.phase === 'write' && room.game === 'admit' && !room.admitGroupVote) {
     me.task = token === room.culprit ? 'You did it. Confess or accuse someone else.' : 'You didn’t do it. Follow the clues, or make a funny false confession.';
   }
   let scene = null;
   if (room.scene && !partyRounds(room)) {
     const {title, place, report, president, country, reactions, fields, clues, prompt, reveal: ending} = room.scene;
-    scene = room.game === 'press' ? {title,place,report,president,country,reactions} :
+    scene = watching ? {title,place,report,president,country} :
+      room.game === 'press' ? {title,place,report,president,country,reactions} :
       {title,place,report,clues,prompt,fields:fields.map(field=>field[0]),dossiers:room.dossiers,reveal:revealed ? ending : undefined};
   }
   let reading = null;
   if (room.phase === 'read') {
     const reader = roundReader(room);
     reading = {active:reader === token};
-    if (reading.active || room.remote) {
+    if (reading.active || room.remote || watching) {
       reading.index = room.readIndex;
       reading.count = room.order.length;
       reading.text = room.entries[room.order[room.readIndex]].text;
     }
   }
-  if (room.plotReadAloud && room.votes[token]) {
+  if (me && room.plotReadAloud && room.votes[token]) {
     const {choice,guess} = room.votes[token];
     const guessed = [...Object.values(room.players),...Object.values(room.departed ?? {})].find(player=>player.id === guess);
     me.plotVote = {choice,guessedAuthor:guessed?.name};
@@ -903,29 +914,29 @@ export function roomState(room, token, origin, now) {
     pitch = {reader:member(room,reader)?.name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length};
     if (room.phase === 'final') {
       Object.assign(pitch,{champion,finalTie});
-    } else if (room.phase !== 'pitch-brief' || canRead) {
+    } else if (room.phase !== 'pitch-brief' || canRead || watching) {
       const {title,report} = room.scene;
       pitch.product = {title,report};
-      if (room.phase === 'pitch-write' && !me.submitted) pitch.options = room.pitch.hands[token];
+      if (room.phase === 'pitch-write' && me && !me.submitted) pitch.options = room.pitch.hands[token];
     }
-    showEntries = ['pitch-vote','result'].includes(room.phase) || (room.phase === 'pitch-read' && canRead);
+    showEntries = ['pitch-vote','result'].includes(room.phase) || (room.phase === 'pitch-read' && (canRead || watching));
   }
   if (room.press) {
     const reader = roundReader(room);
     const canRead = reader === token;
     const {ready,champion,finalTie,voteTogether} = room.press;
     press = {reader:member(room,reader)?.name,canRead,ready:Object.hasOwn(ready,token),readyCount:Object.keys(ready).length,voteTogether:voteTogether ?? false};
-    if (room.phase === 'press-story' && (canRead || room.remote)) {
+    if ((room.phase === 'press-story' && (canRead || room.remote)) || (watching && room.phase !== 'final')) {
       const {title,place,president,country,report} = room.scene;
       press.story = {title,place,president,country,report};
     }
-    if (room.phase === 'press-write') press.reactions = pressReactions(room,token);
+    if (room.phase === 'press-write' && !watching) press.reactions = pressReactions(room,token);
     if (room.phase === 'final') {
       press.champion = champion;
       press.finalTie = finalTie;
     }
-    showEntries = room.phase === 'result' || (room.phase === 'press-read' && (canRead || room.remote)) ||
-      (canRead && room.phase === 'press-reader-vote') ||
+    showEntries = room.phase === 'result' || (room.phase === 'press-read' && (canRead || room.remote || watching)) ||
+      ((canRead || watching) && room.phase === 'press-reader-vote') ||
       (room.phase === 'press-vote' && (voteTogether || !canRead));
   }
   const entries = (showEntries ? room.order : []).map((id,i) => {
@@ -941,7 +952,8 @@ export function roomState(room, token, origin, now) {
   });
   return {
     code:room.code, game:room.game, title:TITLES[room.game], masterId:room.players[room.master].id,
-    canManage:token === room.master, phase:room.phase, round:room.number, rounds:room.rounds, remote:room.remote ?? false,
+    canManage, phase:room.phase, round:room.number, rounds:room.rounds, remote:room.remote ?? false,
+    watchUrl:canManage && room.watchKey ? origin + '/room/?tv=1&room=' + room.code + '#' + room.watchKey : undefined,
     revision:room.revision ?? 0, removalNotice:room.removalNotice ?? null,
     timeLeft:room.deadline === null ? null : Math.max(0,Math.ceil((room.deadline-now)/1000)),
     ready:Object.keys(room.entries).length, voted:Object.keys(room.votes).length,
@@ -956,7 +968,7 @@ export function roomState(room, token, origin, now) {
     next:room.phase === 'result' ? afterRound(room) : null,
     suddenDeath:room.game === 'plot' && room.number > room.rounds,
     champion:room.phase === 'final' && room.game === 'plot' ? plotChampion(room) : null,
-    players:Object.values(room.players).map(({id,name,points,deductions})=>partyRounds(room) && room.phase !== 'final'
+    players:Object.values(room.players).map(({id,name,points,deductions})=>partyRounds(room) && room.phase !== 'final' && !(watching && revealed)
       ? {id,name} : {id,name,points,deductions}),
     joinUrl:origin + (room.invite ? '/' + room.invite.short : '/room/?room=' + room.code),
     storyTitle:room.phase === 'final' ? room.storyTitle : null,

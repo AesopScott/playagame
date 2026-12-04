@@ -44,16 +44,17 @@ function makeCode() {
 export async function routeRooms(request, env) {
   const url = new URL(request.url);
   const operation = url.pathname.split('/').at(-1);
-  if (!['invite','create','join','action','state','close'].includes(operation) || url.pathname !== '/api/' + operation) {
+  if (!['invite','create','join','action','state','close','watch'].includes(operation) || url.pathname !== '/api/' + operation) {
     return json({error:'Unknown game endpoint.'},404);
   }
-  if (request.method !== (operation === 'state' ? 'GET' : 'POST')) {
+  const readOnly = operation === 'state' || operation === 'watch';
+  if (request.method !== (readOnly ? 'GET' : 'POST')) {
     return json({error:'Method not available.'},405);
   }
   try {
     const requestOrigin = request.headers.get('origin');
     if (requestOrigin && requestOrigin !== url.origin) throw new GameError('Open the game on PlayAGame.ai to continue.',403);
-    const data = operation === 'state' ? {} : await readRequest(request);
+    const data = readOnly ? {} : await readRequest(request);
     if (operation === 'invite' || (operation === 'create' && data.session !== undefined)) {
       const owner = await inviteOwner(data);
       if (!owner || (operation === 'create' && data.game === 'gnomes')) {
@@ -82,7 +83,7 @@ export async function routeRooms(request, env) {
       }
       throw new GameError('Couldn’t assign a room code. Try again.',503);
     }
-    const raw = operation === 'state' ? url.searchParams.get('room') : data.room;
+    const raw = readOnly ? url.searchParams.get('room') : data.room;
     let code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
     if (operation === 'join' && shortCode.test(code)) {
       const invite = await invites(env).lookup(code);
@@ -92,7 +93,9 @@ export async function routeRooms(request, env) {
     }
     if (!roomPattern.test(code)) throw new GameError('Enter a valid room code.',400);
     const token = request.headers.get('authorization')?.match(/^Bearer ([\da-f-]{72})$/i)?.[1] ?? '';
-    if (operation !== 'join' && !token) throw new GameError('Join this room to see its game.',401);
+    if (operation !== 'join' && !token) {
+      throw new GameError(operation === 'watch' ? 'Open the TV link shared by the game master.' : 'Join this room to see its game.',401);
+    }
     const result = await env.ROOMS.getByName(code).run({operation,code,data,token,origin:url.origin});
     if (operation === 'close' && result.closedInviteOwner) await invites(env).release(code,result.closedInviteOwner);
     return json(result.payload,result.status);

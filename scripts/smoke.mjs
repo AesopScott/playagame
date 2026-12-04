@@ -118,14 +118,53 @@ for (const game of ['plot','admit','press','pitch']) {
   const state=token=>api('state?room='+room,undefined,token);
   const action=(token,action,phase,round,data={},status)=>api('action',{room,action,phase,round,...data},token,status);
   await api('state?room='+room,undefined,undefined,401);
+  const watchEndpoint = 'watch?room=' + room;
+  await api(watchEndpoint,undefined,undefined,401);
+  await action(second,'watch-link','lobby',0,{},403);
+  const tvUrl = new URL((await action(first,'watch-link','lobby',0)).state.watchUrl);
+  const tvKey = tvUrl.hash.slice(1);
+  assert.equal(tvUrl.origin,origin);
+  assert.equal(tvUrl.pathname,'/room/');
+  assert.equal(tvUrl.searchParams.get('tv'),'1');
+  assert.equal(tvUrl.searchParams.get('room'),room);
+  assert.notEqual(tvKey,first);
+  assert.equal((await state(second)).watchUrl,undefined);
+  await api(watchEndpoint,undefined,second,401);
+  await api('state?room='+room,undefined,tvKey,401);
+  await action(tvKey,'advance','lobby',0,{},401);
+  await api('close',{room},tvKey,401);
+  const watch = async phase => {
+    const view = await api(watchEndpoint,undefined,tvKey);
+    assert.equal(view.phase,phase);
+    assert.equal(view.players.length,3);
+    assert.equal(view.rounds,3);
+    assert.equal(view.me,null);
+    assert.equal(view.canManage,false);
+    assert.equal(view.watchUrl,undefined);
+    return view;
+  };
+  const verifyFinalTV = async final => {
+    const view = await watch('final');
+    assert.deepEqual(view.players,final.players);
+    assert.equal(view.admit?.champion ?? view.press?.champion ?? view.pitch?.champion ?? view.champion,
+      final.admit?.champion ?? final.press?.champion ?? final.pitch?.champion ?? final.champion);
+    await api('close',{room},second);
+    await api(watchEndpoint,undefined,tvKey,404);
+    console.log('Verified read-only TV view for '+view.title+' from lobby through final standings.');
+  };
+  await watch('lobby');
   await action(first,'advance','lobby',0);
   const opening = {admit:'admit-story',press:'press-story',pitch:'pitch-brief',plot:'write'}[game];
   await action(first,'transfer',opening,1,{player:other.me.id});
   await action(first,'advance',opening,1,{},403);
-  assert.equal((await state(second)).canManage,true);
+  assert.equal((await state(first)).watchUrl,undefined);
+  assert.equal((await state(second)).watchUrl,tvUrl.href);
   const tokens=[first,second,third];
   const drafts=await Promise.all(tokens.map(state));
   if (game==='plot') {
+    const onTV = await watch('write');
+    assert.equal(onTV.story,drafts[0].story);
+    assert.deepEqual(onTV.entries,[]);
     assert.ok(drafts.every(item=>item.rounds===tokens.length && item.plotChapter.number===1 && item.story===drafts[0].story));
     assert.equal(new Set(drafts.map(item=>item.me.task)).size,3);
     assert.ok(drafts.every(item=>item.me.plotDraft.edits.length===3 &&
@@ -149,6 +188,7 @@ for (const game of ['plot','admit','press','pitch']) {
       assert.equal(story.admit.story.title,titles[index]);
       assert.equal((await state(waiting)).admit.story,undefined);
       if (round === 1) {
+        assert.deepEqual((await watch('admit-story')).admit.story,story.admit.story);
         await action(second,'set-mode','admit-story',round,{remote:true});
         assert.deepEqual((await state(waiting)).admit.story,story.admit.story);
         await action(second,'set-mode','admit-story',round,{remote:false});
@@ -158,6 +198,14 @@ for (const game of ['plot','admit','press','pitch']) {
         const phase = clue === 0 ? 'admit-story' : 'admit-clue-ready';
         await action(reader,'admit-open',phase,round,{clue:Math.max(0,clue-1)});
         assert.equal((await state(waiting)).admit.question.length,3);
+        if (round === 1) {
+          const view = await watch('admit-vote');
+          assert.equal(view.admit.clue,clue);
+          assert.equal(view.admit.question.length,3);
+          assert.equal(view.admit.choice,undefined);
+          assert.equal(view.admit.tallies,undefined);
+          assert.equal(view.result,null);
+        }
         await Promise.all(tokens.map((token,i)=>action(token,'admit-pick','admit-vote',round,{clue,choice:votes[clue][i]})));
       }
       await action(first,'admit-accuse','admit-accusation',round,{clue:2,choice:scott});
@@ -171,6 +219,11 @@ for (const game of ['plot','admit','press','pitch']) {
         assert.equal(reveal.phase,'admit-reveal');
         assert.equal(reveal.admit.clue,clue);
         assert.equal(reveal.result,null);
+        if (round === 1) {
+          const view = await watch('admit-reveal');
+          assert.deepEqual(view.admit.tallies,reveal.admit.tallies);
+          assert.equal(view.result,null);
+        }
         await Promise.all(tokens.map(token=>action(token,'admit-ready','admit-reveal',round,{clue})));
       }
       const result = await state(second);
@@ -190,6 +243,7 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.ok([scott,kevin].includes(final.admit.champion));
     assert.deepEqual(final.players.map(player=>player.points),[18,18,9]);
     assert.deepEqual(final.admit.mostAccused,{names:[other.me.name],count:15,rounds:3});
+    await verifyFinalTV(final);
     console.log('Verified Admit It reader rotation, synchronized reveals, Master Detective standings, and most accused.');
     continue;
   }
@@ -208,6 +262,7 @@ for (const game of ['plot','admit','press','pitch']) {
       assert.equal(opening.press.story.report.split('\n\n').length,3);
       assert.equal(listener.press.story,undefined);
       if (round === 1) {
+        assert.deepEqual((await watch('press-story')).press.story,opening.press.story);
         await action(second,'set-mode','press-story',round,{remote:true});
         assert.deepEqual((await state(cabinet[0])).press.story,opening.press.story);
       }
@@ -215,6 +270,11 @@ for (const game of ['plot','admit','press','pitch']) {
       await action(cabinet[0],'press-open','press-story',round,{},403);
       await action(reader,'press-open','press-story',round);
       const hands = (await Promise.all(tokens.map(state))).map(({press})=>press.reactions);
+      if (round === 1) {
+        const view = await watch('press-write');
+        assert.equal(view.press.reactions,undefined);
+        assert.deepEqual(view.entries,[]);
+      }
       assert.ok(hands.every(hand=>hand.length===4));
       const options = hands.flat();
       assert.ok(options.every(line=>line.targets.length===3));
@@ -225,6 +285,11 @@ for (const game of ['plot','admit','press','pitch']) {
       await Promise.all(tokens.map((token,i)=>action(token,'submit','press-write',round,edits[i])));
       const read = await state(reader);
       assert.equal(read.entries.length,3);
+      if (round === 2) {
+        const view = await watch('press-read');
+        assert.deepEqual(view.entries.map(entry=>entry.text),read.entries.map(entry=>entry.text));
+        assert.ok(view.entries.every(entry=>!('author' in entry)));
+      }
       if (round === 1) {
         const shared = (await state(cabinet[0])).entries;
         assert.deepEqual(shared.map(entry=>entry.text),read.entries.map(entry=>entry.text));
@@ -257,6 +322,7 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.equal(final.phase,'final');
     assert.equal(final.press.champion,firstId);
     assert.deepEqual(final.players.map(player=>player.points),[6,3,0]);
+    await verifyFinalTV(final);
     console.log('Verified Not My President private solutions, reader rotation, shared voting, scores, and the finale recording.');
     continue;
   }
@@ -273,6 +339,7 @@ for (const game of ['plot','admit','press','pitch']) {
       if (inPerson) {
         assert.equal(opening.phase,'pitch-brief');
         assert.equal((await state(guest)).pitch.product,undefined);
+        if (round === 1) assert.deepEqual((await watch('pitch-brief')).pitch.product,opening.pitch.product);
         await action(guest,'pitch-open','pitch-brief',round,{},403);
         await action(reader,'pitch-open','pitch-brief',round);
       } else {
@@ -282,6 +349,7 @@ for (const game of ['plot','admit','press','pitch']) {
       }
       const drafts = await Promise.all(tokens.map(state));
       const hands = drafts.map(snapshot=>snapshot.pitch.options);
+      if (round === 1) assert.equal((await watch('pitch-write')).pitch.options,undefined);
       assert.ok(hands.every(hand=>hand.length===3 && hand.every(list=>list.length===4)));
       for (let category=0;category<3;category++) {
         assert.equal(new Set(hands.flatMap(hand=>hand[category])).size,12);
@@ -301,6 +369,11 @@ for (const game of ['plot','admit','press','pitch']) {
         assert.equal(presentation.entries.length,3);
         assert.ok(presentation.entries.every(entry=>entry.text.split('\n').length===3));
         assert.equal((await state(guest)).entries.length,0);
+        if (round === 1) {
+          const view = await watch('pitch-read');
+          assert.deepEqual(view.entries.map(entry=>entry.text),presentation.entries.map(entry=>entry.text));
+          assert.ok(view.entries.every(entry=>!('author' in entry)));
+        }
         await action(guest,'pitch-ballot','pitch-read',round,{},403);
         if (round===3) await action(second,'set-mode','pitch-read',round,{remote:true});
         else await action(reader,'pitch-ballot','pitch-read',round);
@@ -330,6 +403,7 @@ for (const game of ['plot','admit','press','pitch']) {
     assert.equal(final.phase,'final');
     assert.equal(final.pitch.champion,other.me.id);
     assert.deepEqual(final.players.map(player=>player.points),[6,12,0]);
+    await verifyFinalTV(final);
     console.log('Verified I’d Buy That! invites, private cards, hotseat and remote play, voting, and write-in points.');
     continue;
   }
@@ -359,6 +433,9 @@ for (const game of ['plot','admit','press','pitch']) {
       assert.deepEqual((await state(waiting)).reading,{active:false});
       assert.equal((await state(reader)).reading.index,0);
       if (round === 1) {
+        const view = await watch('read');
+        assert.deepEqual(view.reading,{...(await state(reader)).reading,active:false});
+        assert.deepEqual(view.entries,[]);
         await action(first,'set-mode','read',round,{remote:true},403);
         await action(second,'set-mode','read',round,{remote:true});
         const display = (await state(reader)).reading;
@@ -412,6 +489,7 @@ for (const game of ['plot','admit','press','pitch']) {
   const final = await state(third);
   assert.equal(final.phase,'final');
   if (game==='plot') assert.equal(final.champion,initial.me.name);
+  await verifyFinalTV(final);
   console.log('Verified '+game+' room through final standings, including a game-master handoff.');
 }
 console.log('Verified release '+version+' at '+origin);
